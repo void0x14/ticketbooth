@@ -9,6 +9,7 @@ from typing import List
 from gi.repository import Adw, GObject, Gtk
 
 from .. import shared  # type: ignore
+from ..models.episode_model import EpisodeDraft
 from ..pages.edit_episode_page import EditEpisodeNavigationPage
 from ..widgets.episode_row import EpisodeRow
 
@@ -25,7 +26,7 @@ class EditSeasonDialog(Adw.Dialog):
         update_episodes_ui(): rebuilds the ui to reflect changes to episodes
 
     Signals:
-        edit-saved (title: str, poster_uri: str, episodes: List[tuple]): emited when the user clicks the save button
+        edit-saved (title: str, poster_uri: str, episodes: List[EpisodeDraft]): emitted on save
     """
 
     __gtype_name__ = 'EditSeasonDialog'
@@ -44,14 +45,16 @@ class EditSeasonDialog(Adw.Dialog):
                  parent: Gtk.Window,
                  title: str = _('Season'),
                  poster_uri: str = f'resource://{shared.PREFIX}/blank_poster.jpg',
-                 episodes: List[tuple] | None = None):
+                 episodes: List[EpisodeDraft] | None = None):
 
         super().__init__()
         self.parent = parent
 
         self._title = title
         self._poster_uri = poster_uri
-        self._episodes = episodes if episodes else []
+        # Immutable drafts can be shared; the list must be private until Save.
+        self._episodes = list(episodes or ())
+        self._episode_rows = []
 
     @Gtk.Template.Callback('_on_map')
     def _on_map(self, user_data: object | None) -> None:
@@ -72,15 +75,7 @@ class EditSeasonDialog(Adw.Dialog):
 
         self._title_entry.grab_focus()
 
-        for episode in self._episodes:
-            self._episodes_group.add(EpisodeRow(title=episode[0],
-                                                episode_number=episode[1],
-                                                runtime=episode[2],
-                                                overview=episode[3],
-                                                still_uri=episode[4],
-                                                watched=episode[5],
-                                                editable=True)
-                                     )
+        self.update_episodes_ui()
 
     @Gtk.Template.Callback('_on_title_entry_changed')
     def _on_title_entry_changed(self, user_data: object | None) -> None:
@@ -157,7 +152,7 @@ class EditSeasonDialog(Adw.Dialog):
                           watched: bool) -> None:
         """
         Callback for "edit-saved" signal.
-        Appends the recieved data as a tuple in the episodes list and updates the ui.
+        Add a fresh draft with no previous local ID.
 
         Args:
             source (Gtk.Widget): caller widget
@@ -171,7 +166,7 @@ class EditSeasonDialog(Adw.Dialog):
             None
         """
 
-        self._episodes.append((title, episode_number, runtime, overview, still_uri, watched))
+        self._episodes.append(EpisodeDraft(title, episode_number, runtime, overview, still_uri, watched))
         self.update_episodes_ui()
 
     def update_episodes_ui(self) -> None:
@@ -185,46 +180,18 @@ class EditSeasonDialog(Adw.Dialog):
             None
         """
 
-        # Empty PreferencesGroup
-        list_box = self._episodes_group.get_first_child().get_last_child().get_first_child()  # ugly workaround
-        list_box.remove_all()
-
-        # Fill PreferencesGroup
-        for episode in self._episodes:
-            self._episodes_group.add(EpisodeRow(title=episode[0],
-                                                episode_number=episode[1],
-                                                runtime=episode[2],
-                                                overview=episode[3],
-                                                still_uri=episode[4],
-                                                watched=episode[5],
-                                                editable=True))
+        for row in self._episode_rows:
+            self._episodes_group.remove(row)
+        self._episode_rows = [EpisodeRow(draft, editable=True) for draft in self._episodes]
+        for row in self._episode_rows:
+            self._episodes_group.add(row)
         self._enable_save_btn()
 
-    def get_episode(self,
-                    title: str,
-                    episode_number: int,
-                    runtime: int,
-                    overview: str,
-                    still_uri: str) -> tuple:
-        """
-        Compares and retrieves the tuple containing the passed data.
-
-        Args:
-            title (str): a title
-            episode_number (int): an episode number
-            runtime (int): a runtime in minutes
-            overview (str): an overview
-            still_uri (str): an uri
-
-        Returns:
-            tuple matching the passed data
-        """
-
-        for episode in self._episodes:
-            if (episode[0] == title and
-                episode[1] == episode_number and
-                episode[2] == runtime and
-                episode[3] == overview and
-                    episode[4] == still_uri):
-                return episode
-        return ()
+    def replace_episode(self, draft: EpisodeDraft, updated: EpisodeDraft | None) -> None:
+        """Replace or delete exactly the selected draft, without reordering."""
+        index = self._episodes.index(draft)
+        if updated is None:
+            del self._episodes[index]
+        else:
+            self._episodes[index] = updated
+        self.update_episodes_ui()

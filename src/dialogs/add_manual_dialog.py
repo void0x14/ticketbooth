@@ -4,7 +4,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import logging
-import os
 import shutil
 from datetime import date, datetime
 from gettext import gettext as _
@@ -20,7 +19,7 @@ from .. import shared  # type: ignore
 from ..background_queue import (ActivityType, BackgroundActivity,
                                 BackgroundQueue)
 from ..dialogs.edit_season_dialog import EditSeasonDialog
-from ..models.episode_model import EpisodeModel
+from ..models.episode_model import EpisodeDraft, EpisodeModel
 from ..models.language_model import LanguageModel
 from ..models.movie_model import MovieModel
 from ..models.season_model import SeasonModel
@@ -40,7 +39,6 @@ class AddManualDialog(Adw.Dialog):
 
     Methods:
         update_seasons_ui(): rebuilds the ui to reflect changes to seasons
-        get_season(title: str, poster: str, episodes: list): returns the tuple with the provided data or an empty tuple
 
     Signals:
         edit-saved(SeriesModel or MovieModel): emited when the user clicks the save button
@@ -83,6 +81,8 @@ class AddManualDialog(Adw.Dialog):
         self.edit_mode = edit_mode
         self._content = content
         self.seasons = []
+        self._original_ids = None
+        self._season_rows = []
 
         logging.info(f'Edit mode: {self.edit_mode}')
         if edit_mode and type(self._content) is MovieModel:
@@ -157,10 +157,12 @@ class AddManualDialog(Adw.Dialog):
             self._toggle_group.set_active(1)
             self._creator_entry.set_text(','.join(self._content.created_by))
             self._production_checkbtn.set_active(self._content.in_production)
+            self._original_ids = local.manual_series_identity(self._content.id)
             self.seasons = self._parse_seasons(self._content.seasons)
             self.update_seasons_ui()
 
-    def _parse_seasons(self, seasons_as_model: List[SeasonModel]) -> List[tuple]:
+    @staticmethod
+    def _parse_seasons(seasons_as_model: List[SeasonModel]) -> List[tuple]:
         """
         Parse seasons passed as a list of SeasonModels into a list of tuples.
 
@@ -174,9 +176,9 @@ class AddManualDialog(Adw.Dialog):
         seasons_as_tuple = []
         for season in seasons_as_model:
 
-            episodes_as_tuple = []
+            drafts = []
             for episode in season.episodes:
-                episodes_as_tuple.append((
+                drafts.append(EpisodeDraft(
                     episode.title,
                     episode.number,
                     episode.runtime,
@@ -189,7 +191,7 @@ class AddManualDialog(Adw.Dialog):
             seasons_as_tuple.append((
                 season.title,
                 season.poster_path,
-                episodes_as_tuple
+                drafts
             ))
         return seasons_as_tuple
 
@@ -283,7 +285,7 @@ class AddManualDialog(Adw.Dialog):
         dialog.connect('edit-saved', self._on_edit_saved)
         dialog.present(dialog.parent)
 
-    def _on_edit_saved(self, source: Gtk.Widget, title: str, poster_uri: str, episodes: List[tuple]) -> None:
+    def _on_edit_saved(self, source: Gtk.Widget, title: str, poster_uri: str, episodes: List[EpisodeDraft]) -> None:
         """
         Callback for the "edit-saved" signal.
         Appends the recieved data as a tuple in the seasons list and updates the ui.
@@ -292,13 +294,12 @@ class AddManualDialog(Adw.Dialog):
             source (Gtk.Widget): caller widget
             title (str): season title
             poster_uri (str): season poster uri
-            episodes (List[tuple]): season episodes
+            episodes (List[EpisodeDraft]): season episodes
 
         Returns:
             None
         """
 
-        logging.info(f'Updated {title}, {poster_uri}, {episodes}')
         self.seasons.append((title, poster_uri, episodes))
         self.update_seasons_ui()
 
@@ -306,6 +307,7 @@ class AddManualDialog(Adw.Dialog):
     def _on_done_btn_clicked(self, user_data: object | None) -> None:
         # Snapshot the form on GTK's main thread before closing the dialog.
         old = self._content if self.edit_mode else None
+        original_ids = self._original_ids
         is_movie = self._toggle_group.get_active_name() == 'movies'
         window = self.get_ancestor(Adw.ApplicationWindow)
         title = self._title_entry.get_text()
@@ -346,7 +348,7 @@ class AddManualDialog(Adw.Dialog):
         def save(_activity):
             nonlocal saved
             try:
-                saved = self._save_content(old, is_movie, fields, poster, seasons)
+                saved = AddManualDialog._save_content(old, is_movie, fields, poster, seasons, original_ids)
                 return True
             except Exception:
                 logging.exception('Could not save manual title')
@@ -374,16 +376,17 @@ class AddManualDialog(Adw.Dialog):
             on_done=complete)
         self.close()
 
-    def _save_content(self, old, is_movie, fields, poster, seasons):
+    @classmethod
+    def _save_content(cls, old, is_movie, fields, poster, seasons, original_ids=None):
         """Persist the snapshot on a worker without touching Gtk widgets."""
         if fields["original_language"] == 'xx' and local.get_language_by_code('xx') is None:
             local.add_language(LanguageModel(t=('xx', _('No language'))))
 
-        poster_uri, color = (poster, False) if old else self._copy_image_to_data(
+        poster_uri, color = (poster, False) if old else cls._copy_image_to_data(
             poster, shared.poster_dir, fields["title"])
         fields.update(poster_path=poster_uri, color=color, notes=old.notes if old else '')
         if not is_movie:
-            return self._save_series(old, fields, seasons)
+            return cls._save_series(old, fields, seasons, original_ids)
 
         movie = MovieModel(t=dict(fields, id=old.id if old else local.get_next_manual_movie()))
         if old:
@@ -392,7 +395,8 @@ class AddManualDialog(Adw.Dialog):
             local.add_movie(movie=movie)
         return movie
 
-    def _save_series(self, old, fields, season_edits) -> SeriesModel:
+    @classmethod
+    def _save_series(cls, old, fields, season_edits, original_ids=None) -> SeriesModel:
         show_id = local.get_next_manual_series()
         base_season_id = local.get_next_manual_season(len(season_edits))
         # The existing numbering leaves one unused ID between seasons.
@@ -400,46 +404,39 @@ class AddManualDialog(Adw.Dialog):
         base_episode_id = local.get_next_manual_episode(span)
 
         seasons = []
+        origins = {}
         for idx, season in enumerate(season_edits):
 
-            # Create folder to store the images, if needed
-            if not os.path.exists(f"{shared.series_dir}/{show_id}/{self._increment_manual_id(base_season_id, idx)}"):
-                os.makedirs(
-                    f"{shared.series_dir}/{show_id}/{self._increment_manual_id(base_season_id, idx)}")
-
-            # Copy the season poster
-            poster_uri, color = self._copy_image_to_data(season[1],
-                                                  f"{shared.series_dir}/{show_id}/{self._increment_manual_id(base_season_id, idx)}",
-                                                  season[0])
+            season_id = cls._increment_manual_id(base_season_id, idx)
+            season_number = idx + 1
+            folder = shared.series_dir / show_id / season_id
+            folder.mkdir(parents=True, exist_ok=True)
+            poster_uri, _ = cls._copy_image_to_data(season[1], folder, 'poster')
 
             episodes = []
             for jdx, episode in enumerate(season[2]):
 
                 # Copy the episode still
-                still_uri, color = self._copy_image_to_data(episode[4],
-                                                     f"{shared.series_dir}/{show_id}/{self._increment_manual_id(base_season_id, idx)}",
-                                                     episode[0]
-                                                     )
-                episode_id = self._increment_manual_id(base_episode_id, jdx)
-                season_number = idx+1
+                episode_id = cls._increment_manual_id(base_episode_id, jdx)
+                if episode.id:
+                    origins[episode_id] = episode.id
+                still_uri, _ = cls._copy_image_to_data(episode.still_path, folder, episode_id)
 
                 episodes.append(EpisodeModel(t=(
                     episode_id,     # id
-                    episode[1],     # episode number
-                    episode[3],     # overview
-                    episode[2],     # runtime
+                    episode.number,
+                    episode.overview,
+                    episode.runtime,
                     season_number,  # season number
                     show_id,        # show id
                     still_uri,      # still uri
-                    episode[0],     # title
-                    episode[5]      # watched follows the edited episode, not its position
+                    episode.title,
+                    episode.watched
                 )))
 
             if idx + 1 < len(season_edits):
-                base_episode_id = self._increment_manual_id(
+                base_episode_id = cls._increment_manual_id(
                     base_episode_id, len(episodes)+1)
-            season_id = self._increment_manual_id(base_season_id, idx)
-            season_number = idx+1
 
             seasons.append(SeasonModel(t=(
                 len(episodes),  # episodes number
@@ -452,7 +449,7 @@ class AddManualDialog(Adw.Dialog):
                 episodes        # season episodes
             )))
 
-        episode_count = self._compute_episode_number(seasons)
+        episode_count = sum(len(season.episodes) for season in seasons)
         serie = SeriesModel(t=dict(fields,
                                    id=show_id,
                                    episodes_number=episode_count,
@@ -464,10 +461,14 @@ class AddManualDialog(Adw.Dialog):
                                    last_episode_number=0,
                                    seasons=seasons))
         # Preserve the old series and artwork until the replacement commits.
-        local.add_series(serie=serie, replace_id=old.id if old else None)
+        if old:
+            local.replace_manual_series(serie, old.id, original_ids, origins)
+        else:
+            local.add_series(serie)
         return serie
 
-    def _increment_manual_id(self, id: str, amount: int = 1) -> str:
+    @staticmethod
+    def _increment_manual_id(id: str, amount: int = 1) -> str:
         """
         Increments the integer part of a manual id by amount.
 
@@ -482,7 +483,8 @@ class AddManualDialog(Adw.Dialog):
         tmp = id.split('-')
         return format_manual_id(int(tmp[1]) + amount)
 
-    def _compute_badge_color(self, poster_path) -> bool:
+    @staticmethod
+    def _compute_badge_color(poster_path) -> bool:
         """
         Computes badge color based on poster corner brightness.
         Returns True for light badge (dark background), False otherwise.
@@ -502,24 +504,8 @@ class AddManualDialog(Adw.Dialog):
             pass
         return color_light
 
-    def _compute_episode_number(self, seasons: List[SeasonModel]) -> int:
-        """
-        Counts the total number of episodes of a tv series.
-
-        Args:
-            seasons (List[SeasonModel]): seasons to loop on
-
-        Returns:
-            the total number of episodes
-        """
-
-        num = 0
-        for season in seasons:
-            for episode in season.episodes:
-                num += 1
-        return num
-
-    def _copy_image_to_data(self, src_uri: str, dest_folder: str, filename: str) -> Tuple[str,bool]:
+    @classmethod
+    def _copy_image_to_data(cls, src_uri: str, dest_folder: Path, filename: str) -> Tuple[str,bool]:
         """
         Copies src_uri to dest_folder as filename. If src_uri is a resource (empty poster/still) the operation is not
         carried out.
@@ -538,7 +524,7 @@ class AddManualDialog(Adw.Dialog):
             extension = src_uri[src_uri.rindex('.'):]
             dest_path = f"{dest_folder}/{unquote(filename)}{extension}"
             shutil.copy2(src_uri[7:], dest_path)
-            return f"file://{dest_path}", self._compute_badge_color(Path(dest_path))
+            return f"file://{dest_path}", cls._compute_badge_color(Path(dest_path))
         return src_uri, False
 
     def update_seasons_ui(self) -> None:
@@ -552,40 +538,22 @@ class AddManualDialog(Adw.Dialog):
             None
         """
 
-        # Empty PreferencesGroup
-        list_box = self._seasons_group.get_first_child(
-        ).get_last_child().get_first_child()  # ugly workaround
-        list_box.remove_all()
-
-        # Fill PreferencesGroup
-        for season in self.seasons:
-            self._seasons_group.add(SeasonExpander(
-                season_title=season[0], poster_uri=season[1], episodes=season[2]))
+        for row in self._season_rows:
+            self._seasons_group.remove(row)
+        self._season_rows = [SeasonExpander(season) for season in self.seasons]
+        for row in self._season_rows:
+            self._seasons_group.add(row)
 
         self._enable_save_btn()
 
-    def get_season(self,
-                   title: str,
-                   uri: str,
-                   episodes: List[tuple]) -> tuple:
-        """
-        Compares and retrieves the tuple containing the passed data.
-
-        Args:
-            title (str): a title
-            uri (str): an uri
-            episodes (List[tuple]): a list of tuples representing episodes
-
-        Returns:
-            tuple matching the passed data
-        """
-
-        for season in self.seasons:
-            if (season[0] == title and
-                season[1] == uri and
-                    season[2] == episodes):
-                return season
-        return ()
+    def replace_season(self, draft: tuple, updated: tuple | None) -> None:
+        """Select by draft, not by title, image, or contents."""
+        index = next(i for i, season in enumerate(self.seasons) if season is draft)
+        if updated is None:
+            del self.seasons[index]
+        else:
+            self.seasons[index] = updated
+        self.update_seasons_ui()
 
     @Gtk.Template.Callback()
     def _show_for_movies(self, source: Gtk.Widget, active_name: str) -> bool:

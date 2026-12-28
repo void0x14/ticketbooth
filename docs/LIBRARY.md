@@ -177,6 +177,16 @@ the old title, original title and release date match. Renames may duplicate
 entries on that path. Two libraries upgraded separately do not acquire
 shared IDs for previously copied titles.
 
+Manual series also get a separate `manual_episode_ids` table on upgrade.
+Editing a draft keeps its identity and current watch state, even if its
+title, episode number or local database key changes. Delete and add again
+to create a distinct episode. Version 2 ZIPs may include a top-level
+`manual_episode_ids` object mapping each manual series UID to its complete
+map of local episode IDs to unique 32-character lowercase hex UIDs. Older
+readers ignore it and drop it on re-export. Restoring without this map
+creates fresh episode identities, never guessed from episode numbers.
+Compare and apply still skip manual episodes.
+
 A legacy manual title with a numeric ID is assigned a free `M-` number
 when its number is already taken by a TMDB title. If the receiving library
 instead has a manual title occupying an incoming TMDB number, the import

@@ -3,7 +3,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from gettext import gettext as _
 from gettext import pgettext as C_
 from typing import List
 
@@ -13,6 +12,7 @@ import src.dialogs.add_manual_dialog as dialog
 
 from .. import shared  # type: ignore
 from ..dialogs.edit_season_dialog import EditSeasonDialog
+from ..models.episode_model import EpisodeDraft
 from ..widgets.episode_row import EpisodeRow
 
 
@@ -36,26 +36,23 @@ class SeasonExpander(Adw.ExpanderRow):
 
     season_title = GObject.Property(type=str)
     poster_uri = GObject.Property(type=str)
-    episodes = GObject.Property(type=object)
 
     _poster = Gtk.Template.Child()
 
-    def __init__(self,
-                 season_title: str = _('Season'),
-                 poster_uri: str = f'resource://{shared.PREFIX}/blank_poster.jpg',
-                 episodes: List | None = None):
+    def __init__(self, season: tuple):
 
         super().__init__()
 
-        self.season_title = season_title
-        self.poster_uri = poster_uri
-        self.episodes = episodes if episodes else []
+        self._draft = season
+        self.season_title, self.poster_uri, self.episodes = season
+        for episode in self.episodes:
+            self.add_row(EpisodeRow(episode, show_controls=False))
 
     @Gtk.Template.Callback('_on_map')
     def _on_map(self, user_data: object | None) -> None:
         """
         Callback for "map" signal.
-        Sets the poster image and populates the episode data.
+        Sets the poster image.
 
         Args:
             user_data (object or None): user data passed to the callback.
@@ -65,16 +62,6 @@ class SeasonExpander(Adw.ExpanderRow):
         """
 
         self._poster.set_file(Gio.File.new_for_uri(self.poster_uri))
-
-        for episode in self.episodes:
-            self.add_row(EpisodeRow(title=episode[0],
-                                    episode_number=episode[1],
-                                    runtime=episode[2],
-                                    overview=episode[3],
-                                    still_uri=episode[4],
-                                    watched=episode[5],
-                                    show_controls=False)
-                         )
 
     @Gtk.Template.Callback('_on_edit_btn_clicked')
     def _on_edit_btn_clicked(self, user_data: object | None) -> None:
@@ -92,22 +79,22 @@ class SeasonExpander(Adw.ExpanderRow):
         dialog = EditSeasonDialog(self.get_ancestor(Gtk.Window), title=self.season_title,
                                   poster_uri=self.poster_uri, episodes=self.episodes)
         dialog.connect('edit-saved', self._on_edit_saved)
-        dialog.present()
+        dialog.present(self)
 
     def _on_edit_saved(self,
                        source: Gtk.Widget,
                        title: str,
                        poster_uri: str,
-                       episodes: List[tuple]) -> None:
+                       episodes: List[EpisodeDraft]) -> None:
         """
         Callback for "edit-saved" signal.
-        Appends the recieved data as a tuple in the seasons list after removing the changed one and updates the ui.
+        Update this season without renumbering unrelated seasons.
 
         Args:
             source (Gtk.Widget): caller widget
             title (str): season title
             poster_uri (str): season poster uri
-            episodes (List[tuple]): episodes in season
+            episodes (List[EpisodeDraft]): episodes in season
 
         Returns:
             None
@@ -115,14 +102,7 @@ class SeasonExpander(Adw.ExpanderRow):
 
         parent_dialog = self.get_ancestor(dialog.AddManualDialog)
 
-        old_season = parent_dialog.get_season(self.season_title,
-                                              self.poster_uri,
-                                              self.episodes)
-        parent_dialog.seasons.remove(old_season)
-
-        parent_dialog.seasons.append((title, poster_uri, episodes))
-
-        parent_dialog.update_seasons_ui()
+        parent_dialog.replace_season(self._draft, (title, poster_uri, episodes))
 
     @Gtk.Template.Callback('_on_delete_btn_clicked')
     def _on_delete_btn_clicked(self, user_data: object | None) -> None:
@@ -171,7 +151,4 @@ class SeasonExpander(Adw.ExpanderRow):
             return
 
         parent_dialog = self.get_ancestor(dialog.AddManualDialog)
-        old_season = parent_dialog.get_season(
-            self.season_title, self.poster_uri, self.episodes)
-        parent_dialog.seasons.remove(old_season)
-        parent_dialog.update_seasons_ui()
+        parent_dialog.replace_season(self._draft, None)

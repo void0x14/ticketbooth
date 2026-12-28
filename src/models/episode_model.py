@@ -4,10 +4,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import re
+from dataclasses import dataclass
 
 from gi.repository import GObject
 
 from ..providers import images
+
+
+@dataclass(frozen=True, eq=False)
+class EpisodeDraft:
+    """Distinct editor rows even when all visible fields are identical."""
+
+    title: str
+    number: int
+    runtime: int
+    overview: str
+    still_path: str
+    watched: bool
+    id: str = ''  # Original local episode, never deduced from the new metadata.
 
 
 class EpisodeModel(GObject.GObject):

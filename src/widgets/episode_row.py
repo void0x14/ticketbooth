@@ -11,7 +11,7 @@ from gi.repository import Adw, Gio, GObject, Gtk
 import src.dialogs.edit_season_dialog as dialog
 
 from .. import shared  # type: ignore
-from ..models.episode_model import EpisodeModel
+from ..models.episode_model import EpisodeDraft, EpisodeModel
 from ..pages.edit_episode_page import EditEpisodeNavigationPage
 from ..providers.local_provider import LocalProvider as local
 
@@ -60,7 +60,7 @@ class EpisodeRow(Adw.PreferencesRow):
     _watched_btn = Gtk.Template.Child()
 
     def __init__(self,
-                 episode: EpisodeModel | None = None,
+                 episode: EpisodeModel | EpisodeDraft | None = None,
                  id: str = '',
                  title: str = '',
                  episode_number: int = 0,
@@ -73,6 +73,7 @@ class EpisodeRow(Adw.PreferencesRow):
                  small_controls: bool = False):
         super().__init__()
 
+        self._draft = episode if isinstance(episode, EpisodeDraft) else None
         if episode:
             self.id = episode.id
             self.title = episode.title
@@ -221,7 +222,7 @@ class EpisodeRow(Adw.PreferencesRow):
                           watched: bool) -> None:
         """
         Callback for "edit-saved" signal.
-        Appends the recieved data as a tuple in the episodes list after removing the changed one and updates the ui.
+        Keep the selected draft's original episode ID through repeated edits.
 
         Args:
             source (Gtk.Widget): caller widget
@@ -237,18 +238,8 @@ class EpisodeRow(Adw.PreferencesRow):
 
         parent = self.get_ancestor(dialog.EditSeasonDialog)
 
-        old_episode = parent.get_episode(self.title,
-                                         self.episode_number,
-                                         self.runtime,
-                                         self.overview,
-                                         self.still_uri)
-        parent._episodes.remove(old_episode)
-        parent.update_episodes_ui()
-
-        parent._episodes.append(
-            (title, episode_number, runtime, overview, still_uri, watched))
-
-        parent.update_episodes_ui()
+        parent.replace_episode(self._draft, EpisodeDraft(
+            title, episode_number, runtime, overview, still_uri, watched, self._draft.id))
 
     @Gtk.Template.Callback('_on_delete_btn_clicked')
     def _on_delete_btn_clicked(self, user_data: object | None) -> None:
@@ -301,13 +292,7 @@ class EpisodeRow(Adw.PreferencesRow):
             return
 
         parent = self.get_ancestor(dialog.EditSeasonDialog)
-        old_episode = parent.get_episode(self.title,
-                                         self.episode_number,
-                                         self.runtime,
-                                         self.overview,
-                                         self.still_uri)
-        parent._episodes.remove(old_episode)
-        parent.update_episodes_ui()
+        parent.replace_episode(self._draft, None)
 
     def set_watched_btn(self, watched: bool) -> None:
         """

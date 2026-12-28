@@ -384,9 +384,15 @@ class LocalProvider:
     def prepare_manual_ids() -> None:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
-            if not library_schema.has_manual_ids(connection):
+            if not library_schema.has_manual_episode_ids(connection):
                 connection.execute('BEGIN IMMEDIATE')
                 library_schema.prepare_manual_ids(connection)
+
+    @staticmethod
+    def manual_series_identity(series_id: str):
+        with sqlite3.connect(shared.db) as connection:
+            connection.execute('BEGIN')
+            return library_schema.manual_series_identity(connection, series_id)
 
     @staticmethod
     def update_languages() -> None:
@@ -480,15 +486,25 @@ class LocalProvider:
         return result.lastrowid
 
     @staticmethod
-    def add_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:
-        """Insert a series or replace a previous local series atomically."""
-        return LocalProvider._save_series(serie, replace_id=replace_id)
+    def add_series(serie: SeriesModel) -> int | None:
+        """Insert a new series."""
+        return LocalProvider._save_series(serie)
 
     @staticmethod
-    def _save_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:
+    def replace_manual_series(serie: SeriesModel, replace_id: str, original_ids, origins: dict[str, str]):
+        """origins maps only retained drafts' new local IDs to their previous IDs."""
+        if not serie.manual or original_ids is None:
+            raise ValueError('Missing original manual series')
+        return LocalProvider._save_series(serie, replace_id=replace_id,
+                                          original_ids=original_ids, origins=origins)
+
+    @staticmethod
+    def _save_series(serie: SeriesModel, *, replace_id: str | None = None,
+                     original_ids=None, origins=None) -> int | None:
         """Commit a show, its seasons and episodes as a single transaction."""
         with sqlite3.connect(shared.db) as connection:
             uid = None
+            retained = {}
             if replace_id is not None:
                 # Cascade inside this transaction. Any insert error must restore
                 # the original show, including episode watch state and notes.
@@ -497,7 +513,23 @@ class LocalProvider:
                     # Manual edits can allocate a different local show number.
                     connection.execute('BEGIN IMMEDIATE')
                     library_schema.prepare_manual_ids(connection)
-                    uid = library_schema.manual_uid(connection, 'series', replace_id)
+                    current = library_schema.manual_series_identity(connection, replace_id)
+                    if current != original_ids:
+                        raise ValueError('Manual series changed while editing')
+                    uid, children = current
+                    watched = dict(connection.execute(
+                        'SELECT id, watched FROM episodes WHERE show_id = ?', (replace_id,)))
+                    # Use the current watch flag; the metadata editor cannot
+                    # change it, and the original model may have been cached.
+                    episodes = [ep for season in serie.seasons for ep in season.episodes]
+                    for episode in episodes:
+                        previous = origins.get(episode.id)
+                        if previous is not None:
+                            retained[episode.id] = children.pop(previous)
+                            episode.watched = bool(watched[previous])
+                    if len(retained) != len(origins):
+                        raise ValueError('Invalid episode replacement')
+                    serie.watched = bool(episodes) and all(ep.watched for ep in episodes)
                 removed = connection.execute('DELETE FROM series WHERE id = ?', (replace_id,))
                 if not removed.rowcount:
                     raise LookupError('Series was removed during refresh')
@@ -588,6 +620,9 @@ class LocalProvider:
                         episode.title,
                         episode.watched
                     ))
+                    if episode.id in retained:
+                        library_schema.restore_episode_uid(connection, episode.id, uid,
+                                                           retained[episode.id])
 
         logging.debug('Saved series %s', serie.id)
         return result.lastrowid

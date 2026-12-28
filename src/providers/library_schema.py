@@ -112,8 +112,46 @@ def has_manual_ids(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='manual_ids'").fetchone() is not None
 
 
+def has_manual_episode_ids(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='manual_episode_ids'").fetchone() is not None
+
+
 def prepare_manual_ids(db):
     """Install and backfill once inside the caller's write transaction."""
+    _prepare_title_ids(db)
+    if has_manual_episode_ids(db):
+        return
+    # Do not add a new kind to manual_ids: earlier clients iterate its two
+    # known kinds. The parent identity must be restored before child inserts.
+    db.execute("""
+        CREATE TABLE manual_episode_ids (
+            local_id TEXT PRIMARY KEY NOT NULL,
+            series_uid TEXT NOT NULL REFERENCES manual_ids(uid) ON DELETE CASCADE,
+            uid TEXT NOT NULL UNIQUE
+        )
+    """)
+    db.execute('CREATE INDEX manual_episode_parent ON manual_episode_ids(series_uid)')
+    db.execute("""
+        INSERT INTO manual_episode_ids
+        SELECT e.id, s.uid, lower(hex(randomblob(16)))
+          FROM episodes e JOIN manual_ids s ON s.kind = 'series'
+           AND s.local_id = CAST(e.show_id AS TEXT)
+    """)
+    db.execute("""
+        CREATE TRIGGER episodes_manual_insert AFTER INSERT ON episodes BEGIN
+            INSERT INTO manual_episode_ids
+            SELECT NEW.id, uid, lower(hex(randomblob(16))) FROM manual_ids
+             WHERE kind = 'series' AND local_id = CAST(NEW.show_id AS TEXT);
+        END
+    """)
+    db.execute("""
+        CREATE TRIGGER episodes_manual_delete AFTER DELETE ON episodes BEGIN
+            DELETE FROM manual_episode_ids WHERE local_id = OLD.id;
+        END
+    """)
+
+
+def _prepare_title_ids(db):
     if has_manual_ids(db):
         return
     db.execute("""
@@ -157,3 +195,25 @@ def restore_manual_uid(db, table, identifier, uid):
                          (uid, table, identifier))
     if not updated.rowcount:
         raise ValueError('Missing manual title identity')
+
+
+def manual_series_identity(db, series_id):
+    """Capture IDs separately from metadata to detect stale editor snapshots."""
+    uid = manual_uid(db, 'series', series_id)
+    if uid is None:
+        raise LookupError('Manual series is missing')
+    children = dict(db.execute("""
+        SELECT e.id, m.uid FROM episodes e LEFT JOIN manual_episode_ids m
+          ON m.local_id = e.id AND m.series_uid = ?
+         WHERE e.show_id = ?
+    """, (uid, series_id)))
+    if None in children.values():
+        raise ValueError('Missing manual episode identity')
+    return uid, children
+
+
+def restore_episode_uid(db, identifier, parent, uid):
+    updated = db.execute('UPDATE manual_episode_ids SET uid = ? WHERE local_id = ? AND series_uid = ?',
+                         (uid, identifier, parent))
+    if not updated.rowcount:
+        raise ValueError('Missing manual episode or mismatched parent')

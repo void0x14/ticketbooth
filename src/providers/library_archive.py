@@ -54,8 +54,10 @@ def _records(data):
         yield 'movies', movie, None
     for series in data['series']:
         source_id = series['id']
+        seasons = (_manual_seasons(series) if source_id.startswith('M-') or series['manual']
+                   else series['seasons'])
         yield 'series', series, source_id
-        for season in series['seasons']:
+        for season in seasons:
             season['show_id'] = series['id']
             yield 'seasons', season, source_id
             for episode in season['episodes']:
@@ -90,13 +92,73 @@ def read_manual_ids(data):
     return ids
 
 
-def _manual_id(db, table, row, assigned, uid):
+def read_manual_episode_ids(data, identities):
+    """Optional, complete maps keyed by the manual series UID, then source row ID."""
+    if 'manual_episode_ids' not in data:
+        return {}
+    groups = data['manual_episode_ids']
+    parents = identities.get('series', {})
+    if not identities or not isinstance(groups, dict) or set(groups) != set(parents.values()):
+        raise ValueError('Invalid manual episode parents')
+    seen = {uid for mapping in identities.values() for uid in mapping.values()}
+    for show in data['series']:
+        owner = parents.get(show['id'])
+        if owner is None:
+            continue
+        mapping = groups[owner]
+        expected = set()
+        for season in _manual_seasons(show):
+            if str(season['show_id']) != show['id']:
+                raise ValueError('Inconsistent manual season parent')
+            for episode in season['episodes']:
+                if (str(episode['show_id']) != show['id']
+                        or episode['season_number'] != season['number']
+                        or episode['id'] in expected):
+                    raise ValueError('Inconsistent manual episode parent')
+                expected.add(episode['id'])
+        if not isinstance(mapping, dict) or set(mapping) != expected:
+            raise ValueError('Incomplete manual episode identities')
+        for uid in mapping.values():
+            if not isinstance(uid, str) or not re.fullmatch('[0-9a-f]{32}', uid) or uid in seen:
+                raise ValueError('Invalid or duplicate manual episode identity')
+            seen.add(uid)
+    return groups
+
+
+def _manual_seasons(show):
+    """A number must resolve to one season within a manual show."""
+    numbers = set()
+    for season in show['seasons']:
+        number = season['number']
+        if type(number) is not int or number < 0 or number in numbers:
+            raise ValueError('Invalid or ambiguous manual season number')
+        numbers.add(number)
+        yield season
+
+
+def _check_destination_identities(db, identities, episode_groups):
+    """Reject cross-kind and cross-parent UID reuse before any title deletion."""
+    for mapping in identities.values():
+        for uid in mapping.values():
+            if db.execute('SELECT 1 FROM manual_episode_ids WHERE uid = ?', (uid,)).fetchone():
+                raise ValueError('Manual title identity is already used by an episode')
+    for parent, mapping in episode_groups.items():
+        for uid in mapping.values():
+            if db.execute('SELECT 1 FROM manual_ids WHERE uid = ?', (uid,)).fetchone():
+                raise ValueError('Manual episode identity is already used by a title')
+            existing = db.execute('SELECT series_uid FROM manual_episode_ids WHERE uid = ?',
+                                  (uid,)).fetchone()
+            if existing and existing[0] != parent:
+                raise ValueError('Manual episode belongs to another series')
+
+
+def _manual_id(db, table, row, assigned, uid, manual_child=False):
     """A local sequence number is not a portable identity between devices."""
     identifier = row['id']
     title = table in ('movies', 'series')
     if title and row['manual'] not in (None, 0, 1):
         raise ValueError('Invalid manual title flag')
-    if not identifier.startswith('M-') and not (title and row['manual']):
+    if not manual_child and not identifier.startswith('M-') and not (title and row['manual']):
         # Legacy manual titles can occupy a numeric provider key. Never delete
         # one (or cascade to its episodes) to make room for a TMDB title.
         if title and db.execute(f'SELECT 1 FROM {table} WHERE id = ? AND manual',
@@ -164,6 +226,11 @@ def export_library(directory: Path, target: Path) -> None:
         for episode in _rows(db, "SELECT * FROM episodes ORDER BY number"):
             key = str(episode["show_id"]), episode["season_number"]
             seasons[key]["episodes"].append(episode)
+        if library_schema.has_manual_episode_ids(db) and data['manual_ids']['series']:
+            groups = data['manual_episode_ids'] = {uid: {} for uid in data['manual_ids']['series'].values()}
+            for parent, identifier, uid in db.execute('SELECT series_uid, local_id, uid FROM manual_episode_ids'):
+                groups[parent][identifier] = uid
+            read_manual_episode_ids(data, data['manual_ids'])
 
     with NamedTemporaryFile(dir=target.parent, delete=False) as temp:
         pending = Path(temp.name)
@@ -272,6 +339,9 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
     with ZipFile(source) as archive, ExitStack() as rollback:
         data, version = read_manifest(archive)
         identities = read_manual_ids(data)
+        groups = read_manual_episode_ids(data, identities)
+        manual_shows = {show['id'] for show in data['series']
+                        if show['id'].startswith('M-') or show['manual']}
 
         directory.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(directory / "data.db")) as db, db:
@@ -281,6 +351,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                               library_schema.SEASONS, library_schema.EPISODES):
                 db.execute(statement)
             library_schema.prepare_manual_ids(db)
+            _check_destination_identities(db, identities, groups)
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}
             assigned = {t: set() for t in _TABLES}
@@ -295,7 +366,8 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 if set(row) != set(allowed) | nested:
                     raise ValueError(f'Incompatible {table} columns')
                 uid = identities.get(table, {}).get(identifier)
-                row['id'] = _manual_id(db, table, row, assigned[table], uid)
+                manual_child = table in ('seasons', 'episodes') and source_id in manual_shows
+                row['id'] = _manual_id(db, table, row, assigned[table], uid, manual_child)
                 assigned[table].add(row['id'])
 
                 if table in ('movies', 'series'):
@@ -319,4 +391,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                            [row[key] for key in allowed])
                 if uid is not None:
                     library_schema.restore_manual_uid(db, table, row['id'], uid)
+                if table == 'episodes' and manual_child and groups:
+                    parent = identities['series'][source_id]
+                    library_schema.restore_episode_uid(db, row['id'], parent, groups[parent][identifier])
         rollback.pop_all()
