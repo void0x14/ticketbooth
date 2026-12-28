@@ -30,8 +30,11 @@ has incompatible edits or no shared history, neither side wins. Compare
 both libraries, reconcile the differing values, then preview again.
 
 Ticket Booth keeps a private copy of the last shared manifest (including
-notes, without images) under `nextcloud/` in its app data folder for each
-account and address. The password and URL are not saved. The live SQLite
+notes, without images) under `nextcloud/` in its default app data folder,
+separately for each selected library, account and address. For an older
+selected library, the next sync can read that library's previous manifest
+and save a new common version privately without deleting the old file.
+The password and URL are not saved. The live SQLite
 file is never sent. Only current version 2 exports with stable identities
 are supported. The [comparison limits](#compare-edits-before-importing)
 apply, plus 1 GiB per ZIP and total restored artwork, and 32 MiB per image.
@@ -47,6 +50,31 @@ that strips these conditions. A server write and a local transaction cannot
 be one atomic operation: if a connection breaks, the server may already
 have accepted the file. Preview again rather than forcing a replacement.
 
+## Choose a library folder
+
+In **Preferences → Library Folder**, select an empty, private local folder to
+create a separate library, or reopen a folder created here by the same build
+type. Restart Ticket Booth to switch. **Use Default Folder** switches back
+without deleting the other library. To copy existing titles, export from the
+old library, restart with the new folder and import the ZIP. No automatic
+move or merge takes place. Close the desktop before using commands: the
+launcher reads the saved selection on each invocation.
+
+The selected folder holds `data.db` (including notes, watch history and local
+artwork paths) and the `poster`, `background` and `series` directories. Keep
+it private and dedicated to this library. API keys, preferences, logs and
+preview cache stay on this device. Only the folder path and library identity
+are saved in `$XDG_CONFIG_HOME/<app-id>/library.json`. Flatpak uses the folder
+picker, not a blanket filesystem grant. If access expires, reconnect the
+folder or return to the default and select it again.
+
+**Do not sync an open database.** For Syncthing or Nextcloud, prefer closed
+ZIPs. If transferring a whole library, quit on both devices, finish syncing
+all files and folders, then pause sync before opening on one device only.
+The local writer lock cannot coordinate separate devices. Keep conflict
+copies outside the live folder until you have compared backups. A missing
+library, different database identity or extra file in the library root
+blocks opening instead of silently creating a replacement.
 ## Import movies from Griffith
 
 In Griffith, choose **File → Export → CSV** or **XML** (the full list

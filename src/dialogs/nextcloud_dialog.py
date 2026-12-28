@@ -66,7 +66,9 @@ class NextcloudDialog(Adw.Dialog):
             try:
                 client = WebDAV(self.folder.get_text().strip(), self.user.get_text().strip(),
                                 self.password.get_text())
-                self.sync = NextcloudSync(client, shared.data_dir, shared.PREFIX)
+                self.sync = NextcloudSync(client, shared.data_dir, shared.PREFIX,
+                                          state=shared.location.default / 'nextcloud',
+                                          identity=shared.library_identity)
             except ValueError:
                 self.status.set_text(_('Enter an HTTPS folder URL, username and app password. '
                                        'Do not put credentials or a query in the URL.'))

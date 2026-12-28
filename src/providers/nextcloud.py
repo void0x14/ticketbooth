@@ -148,11 +148,15 @@ def _check_archive(path):
 class NextcloudSync:
     """One review/confirm cycle. Never hold a database lock across the network."""
 
-    def __init__(self, client: WebDAV, directory: Path, prefix: str):
+    def __init__(self, client: WebDAV, directory: Path, prefix: str, *,
+                 state: Path, identity: str | None):
         self.client = client
         self.directory = directory
         self.prefix = prefix
-        self.base = directory / 'nextcloud' / (client.key + '.zip')
+        self.state = state
+        scope = state if identity is None else state / hashlib.sha256(identity.encode()).hexdigest()
+        self.base = scope / (client.key + '.zip')
+        self.legacy_base = None if identity is None else directory / 'nextcloud' / self.base.name
         self._temp = TemporaryDirectory(prefix='ticketbooth-')
         work = Path(self._temp.name)
         self.local = work / 'local.zip'
@@ -162,12 +166,22 @@ class NextcloudSync:
     def close(self):
         self._temp.cleanup()
 
+    def _existing_base(self):
+        if self.base.exists():
+            return self.base
+        legacy = self.legacy_base
+        if (legacy is not None and not legacy.parent.is_symlink()
+                and not legacy.is_symlink() and legacy.is_file()):
+            # Only the old baseline from this leased library and server/account.
+            # The new common version is saved privately after successful sync.
+            return legacy
+        return None
+
     def preview(self):
         self.etag = self.client.download(self.remote)
         export_library(self.directory, self.local)
         self.receive, self.send = plan_sync(
-            self.base if self.base.exists() else None, self.local,
-            self.remote if self.etag else None)
+            self._existing_base(), self.local, self.remote if self.etag else None)
         if not self.etag:
             # No remote file. Only an explicit create may publish this snapshot.
             _check_archive(self.local)
@@ -191,6 +205,7 @@ class NextcloudSync:
         with ZipFile(self.local) as before, ZipFile(current) as now:
             if before.read('data.json') != now.read('data.json'):
                 raise SyncConflict('Local snapshot changed')
+        self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.base.parent.mkdir(mode=0o700, exist_ok=True)
         # Retain just the common manifest, never the app password or artwork.
         with NamedTemporaryFile(dir=self.base.parent, delete=False) as pending:

@@ -370,6 +370,14 @@ msgstr "Filmi Düzenle"
 msgid "Edit TV Series"
 msgstr "TV Dizilerini Düzenle"
 
+#: src/dialogs/add_manual_dialog.py
+msgid "Could Not Save Title"
+msgstr "Yapım Kaydedilemedi"
+
+#: src/dialogs/add_manual_dialog.py
+msgid "Your entries are still here. Try saving again."
+msgstr "Girdiğiniz bilgiler korunuyor. Yeniden kaydetmeyi deneyin."
+
 #: src/dialogs/add_manual_dialog.py:296
 #, python-brace-format
 msgid "Season {num}"
@@ -1528,3 +1536,75 @@ msgstr "Ortak Sürümü Kaydet"
 
 msgid "Missing titles are copied back, not deleted. For existing titles, only notes, movie watch status and TMDB episode progress sync."
 msgstr "Eksik içerikler silinmez, geri kopyalanır. Mevcut içeriklerde yalnızca notlar, filmlerin izlenme durumu ve TMDB bölüm ilerlemesi eşitlenir."
+
+#: src/ui/preferences.blp
+msgid "Library Folder"
+msgstr "Kitaplık Klasörü"
+
+#: src/ui/preferences.blp
+msgid "Changes take effect after restart. Your current library stays where it is. Settings and API keys stay on this device."
+msgstr "Değişiklik yeniden başlatınca uygulanır. Geçerli kitaplık yerinde kalır. Ayarlar ve API anahtarları bu aygıtta kalır."
+
+#: src/ui/preferences.blp
+msgid "Choose Library Folder…"
+msgstr "Kitaplık Klasörünü Seç…"
+
+#: src/ui/preferences.blp
+msgid "Use Default Folder"
+msgstr "Öntanımlı Klasörü Kullan"
+
+#: src/preferences.py
+msgid "After restart: {folder}"
+msgstr "Yeniden başlatınca: {folder}"
+
+#: src/preferences.py
+msgid "Choose an Empty Folder or a Ticket Booth Library"
+msgstr "Boş Bir Klasör ya da Ticket Booth Kitaplığı Seç"
+
+#: src/preferences.py
+msgid "Create a Separate Library?"
+msgstr "Ayrı Bir Kitaplık Oluşturulsun Mu?"
+
+#: src/preferences.py
+msgid "Open This Library?"
+msgstr "Bu Kitaplık Açılsın Mı?"
+
+#: src/preferences.py
+msgid "Create"
+msgstr "Oluştur"
+
+#: src/preferences.py
+msgid "Open"
+msgstr "Aç"
+
+#: src/preferences.py
+msgid "The new library starts empty. Use Export and Import to copy titles."
+msgstr "Yeni kitaplık boş başlar. Film ve dizileri kopyalamak için dışa aktarıp içe aktarın."
+
+#: src/preferences.py
+msgid "Choose only a library you trust. Your libraries will not be merged."
+msgstr "Yalnızca güvendiğiniz kitaplığı seçin. Kitaplıklarınız birleştirilmeyecek."
+
+#: src/preferences.py
+msgid "Restart to switch. Close Ticket Booth before syncing this folder. Never edit a synced library on two devices at once."
+msgstr "Geçiş için yeniden başlatın. Klasörü eşitlemeden önce Ticket Booth’u kapatın. Eşitlenen kitaplığı aynı anda iki aygıtta düzenlemeyin."
+
+#: src/preferences.py
+msgid "Choose an empty writable folder or an available Ticket Booth library."
+msgstr "Yazılabilir boş bir klasör ya da erişilebilir bir Ticket Booth kitaplığı seçin."
+
+#: src/main.py
+msgid "Library Unavailable"
+msgstr "Kitaplığa Erişilemiyor"
+
+#: src/main.py
+msgid "Check folder access, finish syncing, or close other copies of Ticket Booth. Restart to try again. Returning to the default does not delete either library."
+msgstr "Klasör erişimini denetleyin, eşitlemeyi bitirin ya da diğer Ticket Booth pencerelerini kapatın. Yeniden denemek için uygulamayı yeniden başlatın. Öntanımlı klasöre dönmek iki kitaplığı da silmez."
+
+#: src/main.py
+msgid "Use Default Folder and Quit"
+msgstr "Öntanımlı Klasöre Dön ve Çık"
+
+#: src/main.py
+msgid "Could not save the library location. Check folder permissions."
+msgstr "Kitaplık konumu kaydedilemedi. Klasör izinlerini denetleyin."

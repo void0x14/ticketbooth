@@ -19,6 +19,7 @@ sources = [
   'library_query.py',
   'library_schema.py',
   'nextcloud.py',
+  'library_location.py',
 ]
 
 install_data(sources, install_dir: providersdir)
