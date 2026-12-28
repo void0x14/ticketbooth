@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from .. import shared  # type: ignore
 from . import library_schema
 from .library_archive import export_library, import_library, next_manual_id
+from .title_source import TitleSource
 from ..models.episode_model import EpisodeModel
 from ..models.language_model import LanguageModel
 from ..models.movie_model import MovieModel
@@ -51,12 +52,10 @@ class LocalProvider:
         create_tables(): Convenience method to create all tables with a single call
         update_series_table(): Checks for missing and adds new columns to the database
         add_language(language: LanguageModel): Inserts the provided LanguageModel in the languages table
-        add_movie(id: int, movie: MovieModel): Inserts a movie in the movies table, querying the data from TMDB if only
-            id is provided.
-        add_series(id: int, serie: SeriesModel): Inserts a tv series in the series table, querying the data from TMDB
-            if only id is provided.
-        add_content(id: int, media_type: str): Convenience method to add movies and series from TMDB without using
-            separate methods
+        add_movie(movie: MovieModel): Inserts a movie in the movies table.
+        add_series(serie: SeriesModel): Inserts a series and its seasons and episodes.
+        add_content(source: TitleSource): Retrieves and stores an external title.
+        get_by_source(source: TitleSource): Looks up an external title in this library.
         get_language_by_code(iso_code: str): Retrieves a language from the db via its iso_639_1 code.
         get_movie_by_id(id: str): Retrieves a movie from the db via its id
         get_all_movies(): Retrieves all movies from the db
@@ -414,21 +413,8 @@ class LocalProvider:
         return result.lastrowid
 
     @staticmethod
-    def add_movie(id: int = 0, movie: MovieModel | None = None) -> int | None:
-        """
-        Inserts a movie in the movies table, querying the data from TMDB if only id is provided.
-
-        Args:
-            id (int): tmdb id to query
-            movie (MovieModel or None): movie to add
-
-        Returns:
-            int or None containing the id of the last inserted row
-        """
-
-        if not movie:
-            movie = MovieModel(tmdb.get_movie(id))
-
+    def add_movie(movie: MovieModel) -> int | None:
+        """Insert a movie without querying the provider."""
         with sqlite3.connect(shared.db) as connection:
             sql = """INSERT INTO movies (
                 activate_notification,
@@ -486,23 +472,8 @@ class LocalProvider:
         return result.lastrowid
 
     @staticmethod
-    def add_series(id: int = 0, serie: SeriesModel | None = None, *,
-                   replace_id: str | None = None) -> int | None:
-        """
-        Inserts a tv series in the series table, querying the data from TMDB if only id is provided.
-
-        Args:
-            id (int): tmdb id to query
-            serie (SeriesModel or None): tv series to add
-
-            replace_id (str or None): replace a previous local series atomically.
-
-        Returns:
-            int or None containing the id of the last inserted row
-        """
-
-        if not serie:
-            serie = SeriesModel(tmdb.get_serie(id))
+    def add_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:
+        """Insert a series or replace a previous local series atomically."""
         return LocalProvider._save_series(serie, replace_id=replace_id)
 
     @staticmethod
@@ -606,22 +577,19 @@ class LocalProvider:
         return result.lastrowid
 
     @staticmethod
-    def add_content(id: int, media_type: str) -> int | None:
-        """
-        Convenience method to add movies and series from TDMB without using separate methods.
+    def get_by_source(source: TitleSource) -> MovieModel | SeriesModel | None:
+        """A local key collision with a manual row is not an external match."""
+        lookup = LocalProvider.get_movie_by_id if source.kind == 'movie' else LocalProvider.get_series_by_id
+        title = lookup(source.library_id)
+        return title if title is not None and title.source == source else None
 
-        Args:
-            id (int): id of the content
-            media_type (str): content's media type
-
-        Returns:
-            int or None containing the id of the last inserted row
-        """
-
-        if media_type == 'movie':
-            return LocalProvider.add_movie(id)
-        else:
-            return LocalProvider.add_series(id)
+    @staticmethod
+    def add_content(source: TitleSource) -> int | None:
+        """Fetch the selected source, keeping movie and series namespaces distinct."""
+        data = tmdb.get_title(source)
+        if source.kind == 'movie':
+            return LocalProvider.add_movie(MovieModel(data))
+        return LocalProvider.add_series(SeriesModel(data))
 
     @staticmethod
     @functools.lru_cache(maxsize=256)

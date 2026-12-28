@@ -38,6 +38,14 @@ Inspect prints one JSON object with the title's notes and, for a series, its
 seasons and each episode's watch state. Use the kind and ID from a list or
 search result to identify a title; a movie and series can share the same ID.
 
+Inspect also returns `source`: for example,
+`{"provider":"tmdb","kind":"series","external_id":"42"}`. This is separate
+from the local `id`. Existing databases and both archive versions store a
+TMDB title as a non-manual record with a positive decimal ID in its movie or
+series table. Manual entries, `M-` IDs and unrecognized IDs have a null
+source and are not sent to TMDB for refresh. No migration or matching by
+title is needed.
+
     ticketbooth --list-library | jq -r '.[] | select(.watched | not) | .title'
 
 No matches give an empty array. A missing library or title reports an error

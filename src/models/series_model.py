@@ -13,6 +13,7 @@ import src.providers.local_provider as local
 
 from .. import shared  # type: ignore
 from ..providers import images
+from ..providers.title_source import TitleSource, from_library
 from ..models.language_model import LanguageModel
 from ..models.season_model import SeasonModel
 
@@ -157,6 +158,10 @@ class SeriesModel(GObject.GObject):
         self._seasons = value
         # If value is assigned, consider it loaded
         self._seasons_loaded = value is not None
+
+    @property
+    def source(self) -> TitleSource | None:
+        return from_library('series', self.id, self.manual)
 
     def __init__(self, d=None, t=None):
         super().__init__()
@@ -321,6 +326,7 @@ class SeriesModel(GObject.GObject):
 
         seasons = []
 
+        source = self.source
         for season in api_dict:
-            seasons.append(SeasonModel(show_id=self.id, d=season))
+            seasons.append(SeasonModel(source=source, d=season))
         return seasons

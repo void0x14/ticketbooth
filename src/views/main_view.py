@@ -259,15 +259,15 @@ class MainView(Adw.Bin):
         movies = local.get_all_movies()
         if movies:
             for movie in movies:    # type: ignore
-                if not movie.manual:
-                    new_movie = MovieModel(tmdb.get_movie(movie.id))
+                if movie.source is not None:
+                    new_movie = MovieModel(tmdb.get_title(movie.source))
                     local.update_movie(old=movie, new=new_movie)
 
         series = local.get_all_series()
         if series:
             for serie in series:    # type: ignore
-                if not serie.manual:
-                    new_serie = SeriesModel(tmdb.get_serie(serie.id))
+                if serie.source is not None:
+                    new_serie = SeriesModel(tmdb.get_title(serie.source))
                     local.update_series(old=serie, new=new_serie)
 
     def _on_update_done(self,
@@ -303,6 +303,9 @@ class MainView(Adw.Bin):
         out_of_production_series = []
 
         for serie in series:
+            if serie.source is None:
+                continue
+            new_serie = SeriesModel(tmdb.get_title(serie.source))
 
             # =============================================================================
             # FIX: serie.last_air_date can be None
@@ -312,9 +315,6 @@ class MainView(Adw.Bin):
             # Solution: For series without dates, just update data, skip comparison
             # =============================================================================
             if not serie.last_air_date or not serie.last_air_date.strip():
-                # Get new data from TMDB
-                new_serie = SeriesModel(tmdb.get_serie(serie.id))
-                
                 # Production end check (doesn't require date)
                 if serie.in_production == 1 and new_serie.in_production == 0:
                     local.set_recent_change_status(serie.id, True)
@@ -328,9 +328,6 @@ class MainView(Adw.Bin):
 
             last_air_date = datetime.strptime(serie.last_air_date, '%Y-%m-%d')
 
-            # Get the latest info for the series from TMDB
-            new_serie = SeriesModel(tmdb.get_serie(serie.id))
-            
             # =============================================================================
             # FIX: new_serie.last_air_date can also be None
             # =============================================================================
@@ -393,9 +390,9 @@ class MainView(Adw.Bin):
         soon_release_movies = []
 
         for movie in movies:
-
-            # Get the latest info for the movie from TMDB
-            new_movie = MovieModel(tmdb.get_movie(movie.id))
+            if movie.source is None:
+                continue
+            new_movie = MovieModel(tmdb.get_title(movie.source))
             release_date = datetime.strptime(
                 new_movie.release_date, '%Y-%m-%d')
 

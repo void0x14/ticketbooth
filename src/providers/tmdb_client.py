@@ -72,7 +72,7 @@ class TMDBClient:
             elif '/season/' in endpoint:
                 if isinstance(data.get('episodes'), list):
                     return data
-            elif data.get('id') == int(endpoint.split('/')[-1]):
+            elif type(data.get('id')) is int and data['id'] == int(endpoint.split('/')[-1]):
                 return data
         raise ConnectionError('Unexpected TMDB response')
 

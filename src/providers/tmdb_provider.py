@@ -8,6 +8,7 @@
 import os
 
 from .. import shared  # type: ignore
+from .title_source import TitleSource
 from .tmdb_client import TMDBClient
 
 
@@ -32,16 +33,18 @@ class TMDBProvider:
         return cls._client(lang).search(query)
 
     @classmethod
-    def get_movie(cls, id: int, lang: str | None = None) -> dict:
-        return cls._client(lang).get_movie(id)
+    def get_title(cls, source: TitleSource, lang: str | None = None) -> dict:
+        identifier = source.tmdb_id
+        client = cls._client(lang)
+        if source.kind == 'movie':
+            return client.get_movie(identifier)
+        return client.get_serie(identifier)
 
     @classmethod
-    def get_serie(cls, id: int, lang: str | None = None) -> dict:
-        return cls._client(lang).get_serie(id)
-
-    @classmethod
-    def get_season_episodes(cls, id: int, season: int, lang: str | None = None) -> list:
-        return cls._client(lang).get_season_episodes(id, season)
+    def get_season_episodes(cls, source: TitleSource, season: int, lang: str | None = None) -> list:
+        if source.kind != 'series':
+            raise ValueError('Expected a series')
+        return cls._client(lang).get_season_episodes(source.tmdb_id, season)
 
     @classmethod
     def get_image(cls, path: str) -> bytes:

@@ -12,6 +12,7 @@ import src.providers.local_provider as local
 import src.providers.tmdb_provider as tmdb
 
 from ..providers import images
+from ..providers.title_source import TitleSource
 from ..models.episode_model import EpisodeModel
 
 
@@ -123,10 +124,13 @@ class SeasonModel(GObject.GObject):
         else:
             return False
 
-    def __init__(self, show_id: int = 0, d=None, t=None):
+    def __init__(self, source: TitleSource | None = None, d=None, t=None):
         super().__init__()
 
         if d is not None:
+            if source is None or source.kind != 'series':
+                raise ValueError('Expected a series source')
+            show_id = source.library_id
             self.episodes_number = d['episode_count']
             self.id = d['id']
             self.number = d['season_number']
@@ -140,7 +144,7 @@ class SeasonModel(GObject.GObject):
             # =============================================================================
             self._episodes_from_api = True
             self.episodes = self._parse_episodes(
-                tmdb.TMDBProvider.get_season_episodes(show_id, self.number))
+                tmdb.TMDBProvider.get_season_episodes(source, self.number))
         else:
             self.episodes_number = t[0]  # type: ignore
             self.id = t[1]  # type: ignore

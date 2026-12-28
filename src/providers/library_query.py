@@ -7,7 +7,10 @@ import sqlite3
 import sys
 import unicodedata
 from contextlib import closing, contextmanager
+from dataclasses import asdict
 from pathlib import Path
+
+from .title_source import from_library
 
 
 _TABLES = {'movie': 'movies', 'series': 'series'}
@@ -62,6 +65,8 @@ def inspect_library(directory: Path, kind: str, identifier: str) -> dict:
         if row is None:
             raise ValueError(f'No {kind} with ID {identifier!r}')
         title = _title(row)
+        source = from_library(kind, title['id'], title['manual'])
+        title['source'] = asdict(source) if source else None
         if kind == 'series':
             episodes_by_season = {}
             for record in db.execute(

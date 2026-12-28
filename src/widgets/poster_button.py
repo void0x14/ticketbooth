@@ -62,7 +62,6 @@ class PosterButton(Gtk.Box):
     Properties:
         title (str): content's title
         year (str): content's release year
-        tmdb_id (str): content's tmdb id
         poster_path (str): content's poster uri
 
     Methods:
@@ -90,7 +89,6 @@ class PosterButton(Gtk.Box):
     title = GObject.Property(type=str, default='')
     year = GObject.Property(type=str, default='')
     status = GObject.Property(type=str, default='')
-    tmdb_id = GObject.Property(type=str, default='')
     poster_path = GObject.Property(type=str, default='')
     watched = GObject.Property(type=bool, default=False)
     content = GObject.Property(type=object, default=None)
@@ -137,7 +135,6 @@ class PosterButton(Gtk.Box):
         self.title = content.title
         self.badge_color_light = content.color
         self.year = content.release_date[0:4] if content.release_date else ''
-        self.tmdb_id = content.id
         self.poster_path = content.poster_path
         self.watched = content.watched
         self.status = content.status
@@ -165,7 +162,6 @@ class PosterButton(Gtk.Box):
         self.title = ''
         self.year = ''
         self.status = ''
-        self.tmdb_id = ''
         self.poster_path = ''
         self.watched = False
         self.activate_notification = False

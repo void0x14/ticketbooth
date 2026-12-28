@@ -24,6 +24,7 @@ import src.providers.local_provider as local
 from .. import shared
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
+from ..providers.title_source import from_library
 from ..widgets.poster_button import PosterButton
 
 
@@ -251,9 +252,14 @@ class ContentGridView(Adw.Bin):
                 total_count = get_count()
             else:
                 rows = get_all()
-                if query:
+                if query and mode == 'tmdb-id':
+                    kind = 'movie' if self.movie_view else 'series'
+                    rows = [row for row in rows
+                            if (source := from_library(kind, row['id'], row['manual'])) is not None
+                            and query in source.external_id]
+                elif query:
                     field = {'genre': 'genres', 'overview': 'overview',
-                             'notes': 'notes', 'tmdb-id': 'id'}.get(mode, 'title')
+                             'notes': 'notes'}.get(mode, 'title')
                     rows = [row for row in rows if query in str(row[field] or '').casefold()]
                 if hide_watched:
                     rows = [row for row in rows if not row['watched']]

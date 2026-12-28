@@ -77,13 +77,13 @@ class DbUpdateView(Adw.Bin):
 
     def _fetch_data_from_tmdb(self, token: Gio.Cancellable) -> None:
         """Only metadata and database work belongs on the worker thread."""
-        movies = [item for item in local.get_all_movies() if not item.manual]
-        series = [item for item in local.get_all_series() if not item.manual]
+        movies = [item for item in local.get_all_movies() if item.source is not None]
+        series = [item for item in local.get_all_series() if item.source is not None]
         total = len(movies) + len(series)
         for index, movie in enumerate(movies, 1):
             if token.is_cancelled():
                 return
-            updated = MovieModel(tmdb.get_movie(movie.id))
+            updated = MovieModel(tmdb.get_title(movie.source))
             if token.is_cancelled():
                 return
             local.update_movie(movie, updated)
@@ -93,7 +93,7 @@ class DbUpdateView(Adw.Bin):
         for index, show in enumerate(series, len(movies) + 1):
             if token.is_cancelled():
                 return
-            updated = SeriesModel(tmdb.get_serie(show.id))
+            updated = SeriesModel(tmdb.get_title(show.source))
             if token.is_cancelled():
                 return
             local.update_series(show, updated)

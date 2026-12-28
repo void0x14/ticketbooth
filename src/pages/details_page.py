@@ -303,7 +303,7 @@ class DetailsView(Adw.NavigationPage):
 
         if self.content.manual:  # type: ignore
             self._edit_btn.set_visible(True)
-        else:
+        elif self.content.source is not None:
             self._update_btn.set_visible(True)
 
         if self.content.overview:  # type: ignore
@@ -655,13 +655,14 @@ class DetailsView(Adw.NavigationPage):
                        if self.content.in_production else _('No')))
             self._flow_box.append(box)
 
-        if self.content.id and self.content.manual == False:
+        source = self.content.source
+        if source is not None and source.provider == 'tmdb':
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             label = Gtk.Label(label=_('TMDB ID'))
             label.add_css_class('heading')
             box.append(label)
             url_str = '<a href="https://www.themoviedb.org/{category}/{id}" title="TMDB Webpage"> {id} </a>' \
-                .format(category=("tv") if type(self.content) is SeriesModel else ("movie"), id=self.content.id)
+                .format(category='tv' if source.kind == 'series' else 'movie', id=source.external_id)
             box.append(Gtk.Label(label=url_str, use_markup=True))
             self._flow_box.append(box)
 
@@ -770,8 +771,9 @@ class DetailsView(Adw.NavigationPage):
         if shared.schema.get_boolean('offline-mode') or self.content is None:
             return
 
-        record_id, title = self.content.id, self.content.title
-        is_movie = isinstance(self.content, MovieModel)
+        item, title = self.content.source, self.content.title
+        if item is None:
+            return
         updated = None
         self._view_stack.set_visible_child_name('loading')
         # TRANSLATORS: {title} is the content's title
@@ -782,18 +784,15 @@ class DetailsView(Adw.NavigationPage):
             if shared.schema.get_boolean('offline-mode'):
                 return False
             try:
-                if is_movie:
-                    current = local.get_movie_by_id(record_id)
-                    if current is None:
-                        return False
-                    local.update_movie(current, MovieModel(tmdb.get_movie(record_id)))
-                    updated = local.get_movie_by_id(record_id)
+                current = local.get_by_source(item)
+                if current is None:
+                    return False
+                data = tmdb.get_title(item)
+                if item.kind == 'movie':
+                    local.update_movie(current, MovieModel(data))
                 else:
-                    current = local.get_series_by_id(record_id)
-                    if current is None:
-                        return False
-                    local.update_series(current, SeriesModel(tmdb.get_serie(record_id)))
-                    updated = local.get_series_by_id(record_id)
+                    local.update_series(current, SeriesModel(data))
+                updated = local.get_by_source(item)
                 return updated is not None
             except Exception as error:
                 logging.warning('Metadata update failed (%s)', type(error).__name__)

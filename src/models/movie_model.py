@@ -12,6 +12,7 @@ from gi.repository import GLib, GObject
 import src.providers.local_provider as local
 
 from ..providers import images
+from ..providers.title_source import TitleSource, from_library
 from ..models.language_model import LanguageModel
 
 
@@ -76,6 +77,10 @@ class MovieModel(GObject.GObject):
     title = GObject.Property(type=str, default='')
     watched = GObject.Property(type=bool, default=False)
     notes = GObject.Property(type=str, default='')
+
+    @property
+    def source(self) -> TitleSource | None:
+        return from_library('movie', self.id, self.manual)
 
     def __init__(self, d=None, t=None):
         super().__init__()

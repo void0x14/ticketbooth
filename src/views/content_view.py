@@ -465,7 +465,8 @@ class ContentView(Adw.Bin):
             elif search_mode == 'tmdb-id':
                 self._flow_box.set_filter_func(
                     lambda child, user_data: (
-                        search_query in child.get_child().content.id.lower()
+                        (source := child.get_child().content.source) is not None
+                        and search_query in source.external_id
                     ),
                     None)
             self._flow_box.invalidate_filter()

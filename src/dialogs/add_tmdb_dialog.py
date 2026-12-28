@@ -10,6 +10,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from .. import shared  # type: ignore
 from ..models.search_result_model import SearchResultModel
+from ..providers.title_source import from_tmdb_result
 from ..providers.tmdb_provider import TMDBProvider
 
 
@@ -72,8 +73,7 @@ class AddTMDBDialog(Adw.Dialog):
             self._stack.set_visible_child_name('error')
             return
 
-        items = [SearchResultModel(item) for item in results
-                 if isinstance(item, dict) and item.get('media_type') in ('movie', 'tv')
-                 and isinstance(item.get('id'), int)]
+        items = [SearchResultModel(source, item) for item in results
+                 if (source := from_tmdb_result(item)) is not None]
         self._model.splice(0, 0, items)
         self._stack.set_visible_child_name('results' if items else 'no-results')

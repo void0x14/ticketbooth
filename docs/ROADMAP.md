@@ -10,7 +10,7 @@ measurement. A working part does not close the whole goal.
 | 1 | Surgical Logic | Bounded metadata and image reads, cached artwork and background workers. | Measure memory and latency on large libraries before making performance claims. |
 | 1 | UI/Logic Decoupling | [Archive operations and read-only library queries](LIBRARY.md) and the TMDB client run without GTK or GSettings. | Models and many view operations still use GObject and GSettings. |
 | 1 | Details navigation | Movie and series details use one header. Back restores the source view. | Implemented for the desktop client. |
-| 2 | Custom API Engine | The [TMDB client](../src/providers/tmdb_client.py) takes an explicit key, language, offline flag and app version. The [desktop adapter](../src/providers/tmdb_provider.py) reads saved preferences per request. | No general API for additional metadata providers. |
+| 2 | Custom API Engine | The [TMDB client](../src/providers/tmdb_client.py) takes explicit settings from the [desktop adapter](../src/providers/tmdb_provider.py). Search, add, refresh and inspection share a [provider, kind and external ID](../src/providers/title_source.py). | Only TMDB can be fetched and mapped to current library and archive keys. |
 | 2 | Smart Routing | Offline mode and cached artwork reduce network dependence. | No alternative-source selection or failover. |
 | 2 | Shadow Architecture | SQLite stores related movies, series, seasons and episodes. Imports handle local ID collisions. | No shared device identities, change history or distributed conflict handling. |
 | 3 | Android & iOS Port | The desktop layout adapts to small windows. | No native phone clients, Android or iOS build targets, or device releases. |
