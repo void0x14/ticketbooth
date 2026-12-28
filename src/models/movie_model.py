@@ -35,7 +35,7 @@ class MovieModel(GObject.GObject):
         overview (str): movie overview, usually the main plot
         poster_path (str): path where the backgroud poster is stored
         recent_change (bool): indicates that new/soon_release was changed during the last check
-        release_date (str): release date in YYYY-MM-DD format
+        release_date (str): YYYY-MM-DD, a Griffith release year, or empty if unknown
         revenue (float): movie revenue
         runtime (int): movie runtime in minutes
         tagline (str): movie tagline

@@ -310,7 +310,7 @@ class LocalProvider:
                 else:
                     color = False
 
-                if entry["release_date"]:
+                if entry["release_date"] and len(entry["release_date"]) == 10:
                     activate_notification = datetime.strptime(
                         entry["release_date"], '%Y-%m-%d') > datetime.now()
                 else:

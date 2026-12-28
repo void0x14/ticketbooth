@@ -80,6 +80,7 @@ class AddManualDialog(Adw.Dialog):
 
         self.edit_mode = edit_mode
         self._content = content
+        self._partial_date = None
         self.seasons = []
         self._original_ids = None
         self._season_rows = []
@@ -131,10 +132,15 @@ class AddManualDialog(Adw.Dialog):
         self._poster.set_image(self._content.poster_path)
         self._title_entry.set_text(self._content.title)
         self._title_entry.grab_focus()
-        self._release_date_menu_btn.set_label(
-            date.fromisoformat(self._content.release_date).strftime('%x'))
-        self._calendar.select_day(GLib.DateTime.new_from_iso8601(
-            datetime.fromisoformat(self._content.release_date).isoformat()+'Z'))
+        # Griffith supplies a year at most. Keep that precision on unrelated edits.
+        release = self._content.release_date or ''
+        if release:
+            day = date.fromisoformat(release + '-01-01' if len(release) == 4 else release)
+            self._calendar.select_day(GLib.DateTime.new_local(day.year, day.month, day.day, 12, 0, 0))
+            self._release_date_menu_btn.set_label(day.strftime('%x'))
+        if not release or len(release) == 4:
+            self._partial_date = release
+            self._release_date_menu_btn.set_label(release or _('Unknown'))
         self._genres_entry.set_text(', '.join(self._content.genres))
         self._tagline_entry.set_text(self._content.tagline)
         self._overview_text.get_buffer().set_text(self._content.overview, -1)
@@ -262,6 +268,7 @@ class AddManualDialog(Adw.Dialog):
             None
         """
 
+        self._partial_date = None
         self._release_date_menu_btn.set_label(
             self._calendar.get_date().format('%x'))
 
@@ -323,7 +330,8 @@ class AddManualDialog(Adw.Dialog):
             "original_language": language,
             "original_title": self._original_title_entry.get_text(),
             "overview": buffer.get_text(*buffer.get_bounds(), False),
-            "release_date": self._calendar.get_date().format('%Y-%m-%d'),
+            "release_date": (self._partial_date if self._partial_date is not None else
+                             self._calendar.get_date().format('%Y-%m-%d')),
             "status": self._status_entry.get_text(),
             "tagline": self._tagline_entry.get_text(),
             "title": title,
