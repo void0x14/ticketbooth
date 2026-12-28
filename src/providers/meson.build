@@ -19,6 +19,7 @@ sources = [
   'library_query.py',
   'library_schema.py',
   'nextcloud.py',
+  'series_progress.py',
   'library_location.py',
 ]
 

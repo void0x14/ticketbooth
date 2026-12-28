@@ -1537,6 +1537,14 @@ msgstr "Ortak Sürümü Kaydet"
 msgid "Missing titles are copied back, not deleted. For existing titles, only notes, movie watch status and TMDB episode progress sync."
 msgstr "Eksik içerikler silinmez, geri kopyalanır. Mevcut içeriklerde yalnızca notlar, filmlerin izlenme durumu ve TMDB bölüm ilerlemesi eşitlenir."
 
+#: src/widgets/poster_button.py src/pages/details_page.py
+msgid "Up to Date"
+msgstr "Güncel"
+
+#: src/widgets/episode_row.py src/pages/details_page.py
+msgid "Not Yet Aired"
+msgstr "Henüz Yayımlanmadı"
+
 #: src/ui/preferences.blp
 msgid "Library Folder"
 msgstr "Kitaplık Klasörü"

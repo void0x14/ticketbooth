@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from zipfile import ZIP_STORED, ZipFile
 
 from . import library_schema
+from .series_progress import normalize_progress
 
 
 _TABLES = ('movies', 'series', 'seasons', 'episodes')
@@ -402,6 +403,8 @@ def import_library(directory: Path, source: Path, prefix: str, *, sync=None) -> 
                 if table == 'episodes' and manual_child and groups:
                     parent = identities['series'][source_id]
                     library_schema.restore_episode_uid(db, row['id'], parent, groups[parent][identifier])
+            if assigned['series']:
+                normalize_progress(db, assigned['series'])
             if sync is not None:
                 sync.validate_result(db)
         rollback.pop_all()
