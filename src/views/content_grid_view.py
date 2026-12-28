@@ -24,7 +24,6 @@ import src.providers.local_provider as local
 from .. import shared  # type: ignore
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
-from ..pages.details_page import DetailsView
 from ..widgets.poster_button import PosterButton
 
 
@@ -53,7 +52,8 @@ class ContentGridView(Adw.Bin):
     __gtype_name__ = 'ContentGridView'
 
     __gsignals__ = {
-        'show-all': (GObject.SignalFlags.RUN_FIRST, None, (object,))
+        'show-all': (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+        'show-details': (GObject.SignalFlags.RUN_FIRST, None, (object,)),
     }
 
     def __init__(self, movie_view: bool, dashboard_mode: bool = False):
@@ -68,7 +68,6 @@ class ContentGridView(Adw.Bin):
         self._pending_raw = []
         self._load_index = 0
         self._load_source_id = None  # Track async load task for cancellation
-        self._last_click_time = 0  # FIX: Timestamp for debounce
         
         # ══════════════════════════════════════════════════════════════
         # UI SETUP
@@ -317,51 +316,14 @@ class ContentGridView(Adw.Bin):
     # ══════════════════════════════════════════════════════════════════════
 
     def _on_item_activated(self, grid_view: Gtk.GridView, position: int) -> None:
-        """Handle item click - open details view."""
+        """Route keyboard activation through the same signal as poster clicks."""
         model = self._store.get_item(position)
-        if model:
-            logging.debug(f"[ContentGridView] Item activated: {model.title}")
-            shared.schema.set_boolean('search-enabled', False)
-            
-            # DetailsView expects (content, content_view) - same as content_view.py:347
-            page = DetailsView(model, self)
-            page.connect('deleted', lambda *args: self.refresh_view())
-            
-            # Push to NavigationView (wrap in NavigationPage)
-            nav_view = self.get_ancestor(Adw.NavigationView)
-            if nav_view:
-                nav_page = Adw.NavigationPage(child=page, title=model.title)
-                nav_view.push(nav_page)
+        if model is not None:
+            self.emit('show-details', model)
 
     def _on_child_clicked(self, widget: Gtk.Widget, content: object) -> None:
-        """
-        Handle click from PosterButton's 'clicked' signal.
-        
-        This method is called when PosterButton is clicked. We use this
-        instead of GridView's native 'activate' signal because
-        the GtkButton inside PosterButton was swallowing the click event.
-        """
-        if content:
-            # DEBOUNCE: Prevent double-clicks and rapid consecutive clicks
-            # 1 second (1,000,000 microseconds) wait period
-            current_time = GLib.get_monotonic_time()
-            if (current_time - self._last_click_time) < 1000000:
-                logging.debug("[ContentGridView] Click ignored (debounce)")
-                return
-            self._last_click_time = current_time
-
-            logging.debug(f"[ContentGridView] Child clicked: {content.title}")
-            shared.schema.set_boolean('search-enabled', False)
-            
-            # DetailsView expects (content, content_view) - same as content_view.py:347
-            page = DetailsView(content, self)
-            page.connect('deleted', lambda *args: self.refresh_view())
-            
-            # Push to NavigationView (wrap in NavigationPage)
-            nav_view = self.get_ancestor(Adw.NavigationView)
-            if nav_view:
-                nav_page = Adw.NavigationPage(child=page, title=content.title)
-                nav_view.push(nav_page)
+        if content is not None:
+            self.emit('show-details', content)
 
     def refresh_view(self, show_loading: bool = True) -> None:
         """Refresh content by reloading from database.
