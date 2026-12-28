@@ -310,7 +310,7 @@ class LocalProvider:
                 else:
                     color = False
 
-                if entry["release_date"]:
+                if entry["release_date"] and len(entry["release_date"]) == 10:
                     activate_notification = datetime.strptime(
                         entry["release_date"], '%Y-%m-%d') > datetime.now()
                 else:
@@ -381,12 +381,10 @@ class LocalProvider:
         LocalProvider.create_languages_table()
 
     @staticmethod
-    def prepare_manual_ids() -> None:
+    def prepare_library() -> None:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
-            if not library_schema.has_manual_episode_ids(connection):
-                connection.execute('BEGIN IMMEDIATE')
-                library_schema.prepare_manual_ids(connection)
+            library_schema.prepare_library(connection)
 
     @staticmethod
     def manual_series_identity(series_id: str):
@@ -430,6 +428,7 @@ class LocalProvider:
     def add_movie(movie: MovieModel) -> int | None:
         """Insert a movie without querying the provider."""
         with sqlite3.connect(shared.db) as connection:
+            library_schema.ensure_title_columns(connection, 'movies')
             sql = """INSERT INTO movies (
                 activate_notification,
                 add_date,
@@ -534,6 +533,7 @@ class LocalProvider:
                 if not removed.rowcount:
                     raise LookupError('Series was removed during refresh')
 
+            library_schema.ensure_title_columns(connection, 'series')
             sql = """INSERT INTO series (
                 activate_notification,
                 add_date,
