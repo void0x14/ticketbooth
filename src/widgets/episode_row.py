@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from datetime import date
 from gettext import gettext as _
 from gettext import pgettext as C_
 
@@ -56,6 +57,7 @@ class EpisodeRow(Adw.PreferencesRow):
 
     _still_picture = Gtk.Template.Child()
     _runtime_lbl = Gtk.Template.Child()
+    _air_date_lbl = Gtk.Template.Child()
     _title_lbl = Gtk.Template.Child()
     _watched_btn = Gtk.Template.Child()
 
@@ -111,8 +113,11 @@ class EpisodeRow(Adw.PreferencesRow):
         """
 
         if not self.editable and self.show_controls:
-            self.watched = local.get_episode_by_id(
-                self.id).watched  # type: ignore
+            episode = local.get_episode_by_id(self.id)
+            if episode is not None:
+                self.watched = episode.watched
+                self._air_date_lbl.set_text(self._format_air_date(episode.air_date))
+                self._air_date_lbl.set_visible(True)
 
         if self.small_controls:
             self._still_picture.set_visible(False)
@@ -121,6 +126,7 @@ class EpisodeRow(Adw.PreferencesRow):
             
         self._title_lbl.set_text(f'{self.episode_number}. {self.title}')
         self._runtime_lbl.set_text(self._format_runtime(self.runtime))
+        self._runtime_lbl.set_visible(self.runtime > 0)
 
         self.set_watched_btn(self.watched)
 
@@ -140,6 +146,21 @@ class EpisodeRow(Adw.PreferencesRow):
         if self.available and local.mark_watched_episode(self.id, not self.watched):
             self.set_watched_btn(not self.watched)
             self.emit('watched-clicked')
+
+    @staticmethod
+    def _format_air_date(air_date: date | None) -> str:
+        if air_date is None:
+            return _('Air date unknown')
+
+        # No broadcast time is available, so don't claim today's episode aired.
+        today = date.today()
+        if air_date < today:
+            label = _('Aired · {date}')
+        elif air_date == today:
+            label = _('Today · {date}')
+        else:
+            label = _('Upcoming · {date}')
+        return label.format(date=air_date.strftime('%d %b %Y'))
 
     def _format_runtime(self, runtime: int) -> str:
         """

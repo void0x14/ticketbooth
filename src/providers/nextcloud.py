@@ -125,9 +125,12 @@ def _check_archive(path):
         data, version = read_manifest(archive, max_bytes=_MAX_MANIFEST_BYTES)
         if version != 2 or len(archive.namelist()) != len(set(archive.namelist())):
             raise ValueError('Expected a Ticket Booth v2 snapshot')
-        allowed = {'version', 'movies', 'series', 'languages', 'manual_ids', 'manual_episode_ids'}
+        allowed = {'version', 'movies', 'series', 'languages', 'manual_ids',
+                   'manual_episode_ids', 'episode_air_dates'}
         if set(data) - allowed:
             raise ValueError('Unknown archive extension')
+        if not isinstance(data.get('episode_air_dates', {}), dict):
+            raise ValueError('Invalid episode air dates')
         expected = {'data.json'}
         total = 0
         for table, row, _ in _records(data):

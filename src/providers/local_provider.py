@@ -121,6 +121,7 @@ class LocalProvider:
             connection.execute(library_schema.SERIES)
             connection.execute(library_schema.SEASONS)
             connection.execute(library_schema.EPISODES)
+            connection.execute(library_schema.EPISODE_AIR_DATES)
             connection.commit()
 
     @staticmethod
@@ -617,6 +618,10 @@ class LocalProvider:
                         episode.title,
                         episode.watched
                     ))
+                    if episode.air_date is not None and not serie.manual:
+                        connection.execute(
+                            'INSERT INTO episode_air_dates (episode_id, air_date) VALUES (?, ?)',
+                            (episode.id, episode.air_date.isoformat()))
                     if episode.id in retained:
                         library_schema.restore_episode_uid(connection, episode.id, uid,
                                                            retained[episode.id])
@@ -911,8 +916,8 @@ class LocalProvider:
         episodes = []
 
         with sqlite3.connect(shared.db) as connection:
-            sql = """SELECT *
-                     FROM episodes
+            sql = """SELECT episodes.*, air_date
+                     FROM episodes LEFT JOIN episode_air_dates ON episode_id = episodes.id
                      WHERE show_id = ? AND
                            season_number = ?
                      ORDER BY number;"""
@@ -1330,7 +1335,9 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = """SELECT * FROM episodes WHERE id = ?;"""
+            sql = """SELECT episodes.*, air_date
+                     FROM episodes LEFT JOIN episode_air_dates ON episode_id = episodes.id
+                     WHERE id = ?;"""
             result = connection.cursor().execute(sql, (id,)).fetchone()
             if result:
                 episode = EpisodeModel(t=result)

@@ -25,7 +25,9 @@ from either device are copied back with available artwork; removal is not
 propagated. For shared titles, sync merges notes, movie watch status and
 TMDB episode progress using the [comparison rules](#compare-edits-before-importing).
 Artwork changes, metadata, settings, manual episode edits and changes to
-the episode list of an existing series are not merged. If the same field
+the episode list of an existing series are not merged. Episode air dates
+are included with new series and existing dates are preserved in the server
+archive. If the same field
 has incompatible edits or no shared history, neither side wins. Compare
 both libraries, reconcile the differing values, then preview again.
 
@@ -252,6 +254,18 @@ are never copied or changed.
 - The importer also accepts the earlier unversioned format. Missing pictures
   omitted by that exporter use placeholders. A damaged version 2 picture
   aborts the database merge; an incomplete export does not replace a backup.
+
+### Episode air dates
+
+Expand a season to see when each episode aired or is due. **Today** refers
+to the local calendar date, not a confirmed broadcast time or streaming
+availability. The date does not change watch progress. Older libraries,
+manual episodes and episodes without a valid date show **Air date unknown**.
+Refresh an existing TMDB series to fetch dates with its season details.
+
+Version 2 ZIPs may carry an optional top-level `episode_air_dates` map of
+TMDB episode IDs to `YYYY-MM-DD` dates. Older readers ignore this map and
+drop it on re-export. Episode rows themselves are unchanged.
 
 ### Compatibility of manual titles
 
