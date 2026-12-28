@@ -17,6 +17,10 @@ class TMDBKeyError(ConnectionError):
     """The API key is missing or was rejected by TMDB."""
 
 
+class TMDBNotFoundError(ConnectionError):
+    """TMDB returned HTTP 404 for the requested resource."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # The fixed HTTPS endpoints must not forward the user's key elsewhere.
@@ -44,6 +48,8 @@ def _fetch(url: str, limit: int, version: str, *, method='GET', body=None) -> by
         error.close()
         if error.code == 401:
             raise TMDBKeyError('TMDB returned HTTP 401') from None
+        if error.code == 404:
+            raise TMDBNotFoundError('TMDB returned HTTP 404') from None
         raise ConnectionError(f'TMDB returned HTTP {error.code}') from None
     except (OSError, HTTPException, ValueError):
         raise ConnectionError('Could not retrieve a complete TMDB response') from None

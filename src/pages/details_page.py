@@ -23,7 +23,6 @@ from ..models.season_model import SeasonModel
 from ..models.series_model import SeriesModel
 from ..models.episode_model import EpisodeModel
 from ..providers.local_provider import LocalProvider as local
-from ..providers.tmdb_provider import TMDBProvider as tmdb
 from ..search_links import search_links
 from ..widgets.episode_row import EpisodeRow
 from ..widgets.theme_switcher import ThemeSwitcher
@@ -90,8 +89,8 @@ class DetailsView(Adw.NavigationPage):
         super().__init__()
 
         self.content_view = content_view
-        shared.schema.bind('offline-mode', self._update_btn, 'sensitive',
-                           Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        shared.network_settings.bind('offline-mode', self._update_btn, 'sensitive',
+                                     Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         # Theme switcher (Adapted from https://gitlab.gnome.org/tijder/blueprintgtk/)
         themeswitcher = ThemeSwitcher()
         themeswitcher.connect(
@@ -370,8 +369,8 @@ class DetailsView(Adw.NavigationPage):
         self._build_flow_box()
         self.connect('notify::link-templates', self._refresh_links)
         shared.schema.bind('search-links', self, 'link-templates', Gio.SettingsBindFlags.GET)
-        shared.schema.bind('offline-mode', self._links_box, 'sensitive',
-                           Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        shared.network_settings.bind('offline-mode', self._links_box, 'sensitive',
+                                     Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         self._notes_textview.get_buffer().set_text(self.content.notes)  # type: ignore
         self._notes_textview.get_buffer().connect(
             'changed', self._on_notes_textview_changed)
@@ -484,8 +483,7 @@ class DetailsView(Adw.NavigationPage):
                 season_idx = idx
 
         # compare if the episode clicked was the newest released episode if this is the case set new_release to False
-        if (season_idx+1) == int(self.content.last_episode_number.split('.')[0]) \
-                and data[2].number == int(self.content.last_episode_number.split('.')[1]):
+        if self.content.last_episode_number == f'{data[1].number}.{data[2].number}':
             local.set_new_release_status(self.content.id, False)
 
         if not self.mobile:
@@ -550,7 +548,7 @@ class DetailsView(Adw.NavigationPage):
                 episode.id, set_to_watched)  # type: ignore
 
         # if the season in which the last aired episode is in is clicked as watched remove new_release
-        if season_idx == int(self.content.last_episode_number.split('.')[0]):
+        if (self.content.last_episode_number or '').startswith(f'{data[1].number}.'):
             local.set_new_release_status(self.content.id, False)
 
         # Update episode rows
@@ -768,7 +766,7 @@ class DetailsView(Adw.NavigationPage):
             None
         """
 
-        if shared.schema.get_boolean('offline-mode') or self.content is None:
+        if shared.network_settings.get_boolean('offline-mode') or self.content is None:
             return
 
         item, title = self.content.source, self.content.title
@@ -781,17 +779,20 @@ class DetailsView(Adw.NavigationPage):
 
         def update(_activity):
             nonlocal updated
-            if shared.schema.get_boolean('offline-mode'):
+            if shared.network_settings.get_boolean('offline-mode'):
                 return False
             try:
                 current = local.get_by_source(item)
                 if current is None:
                     return False
-                data = tmdb.get_title(item)
+                metadata = local.fetch_refresh(item)
+                if metadata is None:
+                    _activity.missing_metadata += 1
+                    return False
                 if item.kind == 'movie':
-                    local.update_movie(current, MovieModel(data))
+                    local.update_movie(current, metadata)
                 else:
-                    local.update_series(current, SeriesModel(data))
+                    local.update_series(current, metadata)
                 updated = local.get_by_source(item)
                 return updated is not None
             except Exception as error:

@@ -1007,14 +1007,35 @@ msgid "Unwatched"
 msgstr "İzlendi"
 
 #: src/ui/views/db_update_view.blp:29
-#, fuzzy
 msgid "Updating your watchlist"
-msgstr "Zaten izleme listenizde"
+msgstr "İzleme listeniz güncelleniyor"
 
 #: src/ui/views/db_update_view.blp:30
 msgid ""
 "After updating Ticket Booth we need to update the local database entries"
-msgstr ""
+msgstr "Yeni sürüm için kitaplığınızdaki kayıtlar güncelleniyor."
+
+#: src/views/db_update_view.py
+msgid "Could Not Update Watchlist"
+msgstr "İzleme listesi güncellenemedi"
+
+#: src/views/db_update_view.py
+msgid "Continue offline. You can retry the update the next time you open Ticket Booth."
+msgstr "Çevrim dışı devam edin. Ticket Booth’u yeniden açtığınızda güncellemeyi tekrar deneyebilirsiniz."
+
+#: src/views/db_update_view.py
+#, python-format
+msgid "Updated: %(updated)d · Not found on TMDB: %(missing)d"
+msgstr "Güncellenen: %(updated)d · TMDB’de bulunamayan: %(missing)d"
+
+#: src/views/db_update_view.py
+msgid "Metadata could not be refreshed for missing titles. Their saved data is unchanged."
+msgstr "Bulunamayan içeriklerin bilgileri yenilenemedi. Kitaplığınızdaki kayıtlar değişmedi."
+
+#: src/background_queue.py
+#, python-format
+msgid "Metadata unavailable: %(count)d · %(task)s"
+msgstr "Bilgisi yenilenemeyen: %(count)d · %(task)s"
 
 #: src/ui/views/first_run_view.blp:56
 msgid "Try Again"
@@ -1029,23 +1050,20 @@ msgid "Try again on next run"
 msgstr "Sonraki çalıştırmada tekrar dene"
 
 #: src/ui/views/db_update_view.blp:66
-msgid "Activate Notifications?"
-msgstr ""
+msgid "Release Notifications"
+msgstr "Yayın bildirimleri"
 
 #: src/ui/views/db_update_view.blp:67
-msgid ""
-"Would you like to activate notifications for all series that are still in "
-"production and for all movies that have not yet released?"
-msgstr ""
+msgid "Keep your current notification settings or turn off release notifications for your entire library."
+msgstr "Mevcut bildirim ayarlarınızı koruyabilir veya tüm kitaplık için yayın bildirimlerini kapatabilirsiniz."
 
 #: src/ui/views/db_update_view.blp:76
-#, fuzzy
-msgid "Activate"
-msgstr "Etkin sekme"
+msgid "Keep Settings"
+msgstr "Ayarları koru"
 
 #: src/ui/views/db_update_view.blp:85
-msgid "Deactivate"
-msgstr ""
+msgid "Turn Off All"
+msgstr "Tümünü kapat"
 
 #: src/ui/views/main_view.blp:69
 msgid "Add a title to your library"
