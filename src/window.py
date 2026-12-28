@@ -205,8 +205,8 @@ class TicketboothWindow(Adw.ApplicationWindow):
         if shared.DEBUG:
             self.add_css_class('devel')
 
-        shared.schema.bind('offline-mode', self.lookup_action('add-tmdb'),
-                           'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        shared.network_settings.bind('offline-mode', self.lookup_action('add-tmdb'),
+                                     'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         shared.schema.bind('separate-watched', self.lookup_action('hide-watched'),
                            'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
