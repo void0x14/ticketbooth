@@ -477,10 +477,12 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = 'INSERT INTO languages VALUES (?,?);'
+            sql = """INSERT INTO languages VALUES (?, ?)
+                     ON CONFLICT(iso_639_1) DO UPDATE SET name = excluded.name;"""
             result = connection.cursor().execute(sql, (language.iso_name, language.name))
             connection.commit()
             logging.debug(f'[db] Add {language.name}: {result.lastrowid}')
+        LocalProvider.get_language_by_code.cache_clear()
         return result.lastrowid
 
     @staticmethod

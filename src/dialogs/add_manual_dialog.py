@@ -50,8 +50,6 @@ class AddManualDialog(Adw.Dialog):
     edit_mode = GObject.Property(type=bool, default=False)
 
     _toggle_group = Gtk.Template.Child()
-    _movies_btn = Gtk.Template.Child()
-    _series_btn = Gtk.Template.Child()
     _save_btn = Gtk.Template.Child()
     _poster = Gtk.Template.Child()
     _title_entry = Gtk.Template.Child()
@@ -75,16 +73,15 @@ class AddManualDialog(Adw.Dialog):
         'edit-saved': (GObject.SIGNAL_RUN_FIRST, None, (object,)),
     }
 
-    seasons: list = []
-
     def __init__(self,
                  edit_mode: bool = False,
-                 content: MovieModel | SeasonModel | None = None
+                 content: MovieModel | SeriesModel | None = None
                  ):
         super().__init__()
 
         self.edit_mode = edit_mode
         self._content = content
+        self.seasons = []
 
         logging.info(f'Edit mode: {self.edit_mode}')
         if edit_mode and type(self._content) is MovieModel:
@@ -109,11 +106,12 @@ class AddManualDialog(Adw.Dialog):
 
         self._overview_text.remove_css_class('view')
 
-        languages = local.get_all_languages()
-        # move 'no language' to 1st place
-        languages.insert(0, languages.pop(len(languages)-6))
-        for language in languages:
-            self._language_model.append(language.name)
+        languages = {language.iso_name: language.name for language in local.get_all_languages()}
+        # The language catalog may not have been downloaded on a fresh offline install.
+        no_language = languages.pop('xx', _('No language'))
+        self._language_codes = ['xx', *languages]
+        self._language_model.splice(0, self._language_model.get_n_items(),
+                                    [no_language, *languages.values()])
 
         self._poster.set_blank_image(
             f'resource://{shared.PREFIX}/blank_poster.jpg')
@@ -140,20 +138,22 @@ class AddManualDialog(Adw.Dialog):
         self._tagline_entry.set_text(self._content.tagline)
         self._overview_text.get_buffer().set_text(self._content.overview, -1)
         self._status_entry.set_text(self._content.status)
+        language = self._content.original_language
+        code = language.iso_name if language else 'xx'
         self._original_language_comborow.set_selected(
-            self._get_selected_language_index(self._content.original_language))
+            self._language_codes.index(code) if code in self._language_codes else 0)
         self._original_title_entry.set_text(self._content.original_title)
 
         # Movies specific
         if type(self._content) is MovieModel:
-            self._movies_btn.set_active(True)
+            self._toggle_group.set_active(0)
             self._runtime_spinrow.set_value(self._content.runtime)
             self._budget_spinrow.set_value(self._content.budget)
             self._revenue_spinrow.set_value(self._content.revenue)
 
         # TV Series specific
         if type(self._content) is SeriesModel:
-            self._series_btn.set_active(True)
+            self._toggle_group.set_active(1)
             self._creator_entry.set_text(','.join(self._content.created_by))
             self._production_checkbtn.set_active(self._content.in_production)
             self.seasons = self._parse_seasons(self._content.seasons)
@@ -191,22 +191,6 @@ class AddManualDialog(Adw.Dialog):
                 episodes_as_tuple
             ))
         return seasons_as_tuple
-
-    def _get_selected_language_index(self, language: LanguageModel) -> int:
-        """
-        Loops languages looking for the index of the provided language.
-
-        Args:
-            language (LanguageModel): language to look for
-
-        Returns:
-            index (int)
-        """
-
-        for idx in range(0, self._language_model.get_n_items()):
-            if language.name == self._language_model.get_string(idx):
-                return idx
-        return -1
 
     @Gtk.Template.Callback('_on_title_changed')
     def _on_title_changed(self, user_data: object | None) -> None:
@@ -319,130 +303,102 @@ class AddManualDialog(Adw.Dialog):
 
     @Gtk.Template.Callback('_on_done_btn_clicked')
     def _on_done_btn_clicked(self, user_data: object | None) -> None:
-        """
-        Callback for the "clicked" signal.
-        Adds a background activity to add/update the content and closes the window.
-
-        Args:
-            user_data (object or None): user data passed to the callback.
-
-        Returns:
-            None
-        """
-
-        if not self.edit_mode:
-            BackgroundQueue.add(
-                activity=BackgroundActivity(  # TRANSLATORS: {title} is the content's title
-                    activity_type=ActivityType.ADD,
-                    title=C_('Background activity title', 'Add {title}').format(title=self._title_entry.get_text()), task_function=self._add_content_to_db),
-                on_done=self._on_add_done)
+        # Snapshot the form on GTK's main thread before closing the dialog.
+        old = self._content if self.edit_mode else None
+        is_movie = self._toggle_group.get_active_name() == 'movies'
+        window = self.get_ancestor(Adw.ApplicationWindow)
+        title = self._title_entry.get_text()
+        poster = old.poster_path if old else self._poster.get_uri()
+        buffer = self._overview_text.get_buffer()
+        selected = self._original_language_comborow.get_selected()
+        language = self._language_codes[selected] if selected < len(self._language_codes) else 'xx'
+        fields = {
+            "add_date": datetime.now(),
+            "backdrop_path": '',
+            "genres": ''.join(self._genres_entry.get_text().split()),
+            "manual": True,
+            "original_language": language,
+            "original_title": self._original_title_entry.get_text(),
+            "overview": buffer.get_text(*buffer.get_bounds(), False),
+            "release_date": self._calendar.get_date().format('%Y-%m-%d'),
+            "status": self._status_entry.get_text(),
+            "tagline": self._tagline_entry.get_text(),
+            "title": title,
+            "activate_notification": False,
+            "new_release": False,
+            "soon_release": False,
+            "notes": '',
+            "recent_change": False,
+        }
+        if is_movie:
+            fields.update(budget=int(self._budget_spinrow.get_value()),
+                          revenue=int(self._revenue_spinrow.get_value()),
+                          runtime=int(self._runtime_spinrow.get_value()),
+                          watched=old.watched if old else False)
+            seasons = []
         else:
-            BackgroundQueue.add(
-                activity=BackgroundActivity(  # TRANSLATORS: {title} is the content's title
-                    activity_type=ActivityType.UPDATE,
-                    title=C_('Background activity title', 'Update {title}').format(title=self._title_entry.get_text()), task_function=self._add_content_to_db),
-                on_done=self._on_add_done)
+            fields.update(created_by=self._creator_entry.get_text(),
+                          in_production=self._production_checkbtn.get_active(), watched=False)
+            seasons = [(name, image, tuple(episodes)) for name, image, episodes in self.seasons]
 
+        saved = None
+
+        def save(_activity):
+            nonlocal saved
+            try:
+                saved = self._save_content(old, is_movie, fields, poster, seasons)
+                return True
+            except Exception:
+                logging.exception('Could not save manual title')
+                return False
+
+        def complete(source, result, _cancellable, activity):
+            if activity.activity_finish(result, source) is True:
+                if old is not None:
+                    self.emit('edit-saved', saved)
+                if window is not None:
+                    window.activate_action('win.refresh', None)
+            else:
+                activity.error()
+            activity.end()
+
+        if old is not None:
+            action = ActivityType.UPDATE
+            label = C_('Background activity title', 'Update {title}')
+        else:
+            action = ActivityType.ADD
+            label = C_('Background activity title', 'Add {title}')
+        BackgroundQueue.add(
+            activity=BackgroundActivity(activity_type=action, title=label.format(title=title),
+                                        task_function=save),
+            on_done=complete)
         self.close()
 
-    def _add_content_to_db(self, activity: BackgroundActivity) -> None:
-        """
-        Copies the poster image to the data folder, saves the content, and refreshes the main window.
+    def _save_content(self, old, is_movie, fields, poster, seasons):
+        """Persist the snapshot on a worker without touching Gtk widgets."""
+        if fields["original_language"] == 'xx' and local.get_language_by_code('xx') is None:
+            local.add_language(LanguageModel(t=('xx', _('No language'))))
 
-        Args:
-            activity (BackgroundActivity): the calling activity
+        poster_uri, color = (poster, False) if old else self._copy_image_to_data(
+            poster, shared.poster_dir, fields["title"])
+        fields.update(poster_path=poster_uri, color=color)
+        if not is_movie:
+            return self._save_series(old, fields, seasons)
 
-        Returns:
-            None
-        """
-        
-       
-        poster_uri, color = self._copy_image_to_data(self._poster.get_uri(),
-                                              shared.poster_dir,
-                                              self._title_entry.get_text()
-                                              ) if not self.edit_mode else (self._content.poster_path, False)  # type: ignore
-        if self._toggle_group.get_active_name() == "movies":
-            self._save_movie(poster_uri, color)
+        movie = MovieModel(t=dict(fields, id=old.id if old else local.get_next_manual_movie()))
+        if old:
+            local.update_movie(old=old, new=movie)
         else:
-            self._save_series(poster_uri, color)
-
-    def _on_add_done(self,
-                     source: GObject.Object,
-                     result: Gio.AsyncResult,
-                     cancellable: Gio.Cancellable,
-                     activity: BackgroundActivity):
-        """Callback to complete async activity"""
-
-        self.get_ancestor(Adw.ApplicationWindow).activate_action('win.refresh', None)
-        activity.end()
-
-    def _save_movie(self, poster_uri: str, color: bool) -> None:
-        """
-        Creates a MovieModel with the provided data and saves or updates the movie in the local db.
-
-        Args:
-            poster_uri (str): movie poster uri
-
-        Returns:
-            None
-        """
-
-        buffer = self._overview_text.get_buffer()
-        start_iter = buffer.get_start_iter()
-        end_iter = buffer.get_end_iter()
-        overview = buffer.get_text(start_iter, end_iter, False)
-
-        movie = MovieModel(t={
-            "add_date": datetime.now(),  # add date
-            "backdrop_path": '',  # background
-            "budget":int(self._budget_spinrow.get_value()),  # budget
-            "color": color,
-            "genres": ''.join(self._genres_entry.get_text().split()),  # genres
-            "id": local.get_next_manual_movie() if not self.edit_mode else self._content.id,  # id
-            "manual":True,   # manual
-            "original_language":local.get_language_by_name(self._original_language_comborow.get_selected_item(
-            ).get_string()).iso_name,  # original language
-            "original_title": self._original_title_entry.get_text(),  # original title
-            "overview":overview,   # overview
-            "poster_path": poster_uri,  # poster
-            "release_date": self._calendar.get_date().format('%Y-%m-%d'),   # release date
-            "revenue":int(self._revenue_spinrow.get_value()),  # revenue
-            "runtime":int(self._runtime_spinrow.get_value()),  # runtime
-            "status":self._status_entry.get_text(),  # status
-            "tagline":self._tagline_entry.get_text(),  # tagline
-            "title":self._title_entry.get_text(),   # title
-            "watched": False if not self.edit_mode else self._content.watched,  # watched
-            "activate_notification": False,  # activate notification
-            "new_release": False,  # new release flag
-            "soon_release": False,  # soon release flag
-            "last_watched": datetime.now(),  # last watched
-            "notes": '',  # notes
-            "recent_change": False  # recent change flag
-        })
-
-        if not self.edit_mode:
             local.add_movie(movie=movie)
-        else:
-            local.update_movie(old=self._content, new=movie)
-            self.emit('edit-saved', movie)
+        return movie
 
-    def _save_series(self, series_poster_uri: str, color: bool) -> None:
-        """
-        Creates a SeriesModel with associated SeasonModels/EpisodeModels with the provided data and saves or updates the TV series in the local db.
-
-        Args:
-            poster_uri (str): tv series poster uri
-
-        Returns:
-            None
-        """
-
+    def _save_series(self, old, fields, season_edits) -> SeriesModel:
         show_id = local.get_next_manual_series()
         base_season_id = local.get_next_manual_season()
         base_episode_id = local.get_next_manual_episode()
 
         seasons = []
-        for idx, season in enumerate(self.seasons):
+        for idx, season in enumerate(season_edits):
 
             # Create folder to store the images, if needed
             if not os.path.exists(f"{shared.series_dir}/{show_id}/{self._increment_manual_id(base_season_id, idx)}"):
@@ -494,49 +450,18 @@ class AddManualDialog(Adw.Dialog):
                 episodes        # season episodes
             )))
 
-        buffer = self._overview_text.get_buffer()
-        start_iter = buffer.get_start_iter()
-        end_iter = buffer.get_end_iter()
-        overview = buffer.get_text(start_iter, end_iter, False)
-
-        serie = SeriesModel(t={
-            "activate_notification": False,                                   # activate notification        
-            "add_date": datetime.now(),                                       # add date
-            "backdrop_path":'',                                               # backgroud
-            "color": color,                                       # color
-            "created_by": self._creator_entry.get_text(),                     # created by
-            "episodes_number": self._compute_episode_number(seasons),         # episode number
-            "genres": ''.join(self._genres_entry.get_text().split()),         # genres
-            "id": show_id,                                                    # id
-            "in_production": self._production_checkbtn.get_active(),          # in production
-            "last_air_date": '',                                              # last air date
-            "manual": True,                                                   # manual
-            "new_release": False,                                             # new release flag
-            "next_air_date": '',                                              # next air date           
-            "original_language": local.get_language_by_name(self._original_language_comborow.get_selected_item(
-            ).get_string()).iso_name,         # type: ignore                  # original language
-            "original_title": self._original_title_entry.get_text(),          # original title
-            "overview": overview,                                             # overview
-            "poster_path": series_poster_uri,                                 # poster
-            "release_date": self._calendar.get_date().format('%Y-%m-%d'),     # release date
-            "seasons_number": len(seasons),                                   # seasons number
-            "soon_release" :False,                                            # soon_release flag      
-            "status": self._status_entry.get_text(),                          # status
-            "tagline": self._tagline_entry.get_text(),                        # tagline
-            "title": self._title_entry.get_text(),                            # title
-            "watched": False,                                                 # watched
-            "last_episode_number": 0,                                         # last episode number
-            "recent_change": False,                                           # recent change flag
-            "notes": '',                                                      # notes
-            "seasons": seasons                                                # seasons
-    })
-
-        if self.edit_mode:
-            local.delete_series(self._content.id)   # type: ignore
-            local.add_series(serie=serie)
-            self.emit('edit-saved', serie)
-        else:
-            local.add_series(serie=serie)
+        serie = SeriesModel(t=dict(fields,
+                                   id=show_id,
+                                   episodes_number=self._compute_episode_number(seasons),
+                                   last_air_date='',
+                                   next_air_date='',
+                                   seasons_number=len(seasons),
+                                   last_episode_number=0,
+                                   seasons=seasons))
+        if old:
+            local.delete_series(old.id)
+        local.add_series(serie=serie)
+        return serie
 
     def _increment_manual_id(self, id: str, amount: int = 1) -> str:
         """

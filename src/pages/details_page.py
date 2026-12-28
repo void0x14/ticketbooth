@@ -724,10 +724,11 @@ class DetailsView(Adw.NavigationPage):
             None
         """
 
-        root_page = self.get_ancestor(
-            Adw.NavigationView).get_previous_page(self)
-        self.get_ancestor(Adw.NavigationView).replace(
-            [root_page, DetailsView(content, self.content_view)])
+        navigation = self.get_ancestor(Adw.NavigationView)
+        if navigation is None or navigation.get_visible_page() is not self:
+            return
+        previous = navigation.get_previous_page(self)
+        navigation.replace([previous, DetailsView(content, self.content_view)])
 
     @Gtk.Template.Callback('_on_update_btn_clicked')
     def _on_update_btn_clicked(self, user_data: object | None) -> None:
