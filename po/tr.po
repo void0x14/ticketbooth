@@ -967,8 +967,17 @@ msgstr "Çevrim dışı devam edin. Ticket Booth’u yeniden açtığınızda g�
 
 #: src/views/db_update_view.py
 #, python-format
-msgid "Updated: %(updated)d · Kept locally (not found on TMDB): %(missing)d"
-msgstr "Güncellenen: %(updated)d · TMDB’de bulunamadığı için kitaplıkta korunan: %(missing)d"
+msgid "Updated: %(updated)d · Not found on TMDB: %(missing)d"
+msgstr "Güncellenen: %(updated)d · TMDB’de bulunamayan: %(missing)d"
+
+#: src/views/db_update_view.py
+msgid "Metadata could not be refreshed for missing titles. Their saved data is unchanged."
+msgstr "Bulunamayan içeriklerin bilgileri yenilenemedi. Kitaplığınızdaki kayıtları değişmedi."
+
+#: src/background_queue.py
+#, python-format
+msgid "Metadata unavailable: %(count)d · %(task)s"
+msgstr "Bilgisi yenilenemeyen: %(count)d · %(task)s"
 
 #: src/ui/views/first_run_view.blp:56
 msgid "Try Again"
@@ -983,22 +992,20 @@ msgid "Try again on next run"
 msgstr "Sonraki çalıştırmada tekrar dene"
 
 #: src/ui/views/db_update_view.blp:66
-msgid "Activate Notifications?"
-msgstr "Bildirimler açılsın mı?"
+msgid "Release Notifications"
+msgstr "Yayın bildirimleri"
 
 #: src/ui/views/db_update_view.blp:67
-msgid ""
-"Would you like to activate notifications for all series that are still in "
-"production and for all movies that have not yet released?"
-msgstr "Yapımı süren diziler ve henüz gösterime girmemiş filmler için bildirimleri açmak ister misiniz?"
+msgid "Keep your current notification settings or turn off release notifications for your entire library."
+msgstr "Mevcut bildirim ayarlarınızı koruyabilir veya tüm kitaplık için yayın bildirimlerini kapatabilirsiniz."
 
 #: src/ui/views/db_update_view.blp:76
-msgid "Activate"
-msgstr "Aç"
+msgid "Keep Settings"
+msgstr "Ayarları koru"
 
 #: src/ui/views/db_update_view.blp:85
-msgid "Deactivate"
-msgstr "Kapat"
+msgid "Turn Off All"
+msgstr "Tümünü kapat"
 
 #: src/ui/views/main_view.blp:69
 msgid "Add a title to your library"

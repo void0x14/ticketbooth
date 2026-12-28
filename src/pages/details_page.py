@@ -23,7 +23,6 @@ from ..models.season_model import SeasonModel
 from ..models.series_model import SeriesModel
 from ..models.episode_model import EpisodeModel
 from ..providers.local_provider import LocalProvider as local
-from ..providers.tmdb_provider import TMDBProvider as tmdb
 from ..search_links import search_links
 from ..widgets.episode_row import EpisodeRow
 from ..widgets.theme_switcher import ThemeSwitcher
@@ -786,11 +785,14 @@ class DetailsView(Adw.NavigationPage):
                 current = local.get_by_source(item)
                 if current is None:
                     return False
-                data = tmdb.get_title(item)
+                metadata = local.fetch_refresh(item)
+                if metadata is None:
+                    _activity.missing_metadata += 1
+                    return False
                 if item.kind == 'movie':
-                    local.update_movie(current, MovieModel(data))
+                    local.update_movie(current, metadata)
                 else:
-                    local.update_series(current, SeriesModel(data))
+                    local.update_series(current, metadata)
                 updated = local.get_by_source(item)
                 return updated is not None
             except Exception as error:

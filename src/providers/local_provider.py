@@ -124,6 +124,17 @@ class LocalProvider:
             connection.commit()
 
     @staticmethod
+    def _migration_artwork(uri: str) -> str:
+        """Only relocate a missing release asset if the debug copy actually exists."""
+        if not shared.DEBUG or not uri or not uri.startswith('file://'):
+            return uri
+        release = shared.APP_ID.removesuffix('.Devel')
+        relocated = uri.replace(f'/{release}/data/', f'/{shared.APP_ID}/data/', 1)
+        if relocated != uri and not Path(uri[7:]).is_file() and Path(relocated[7:]).is_file():
+            return relocated
+        return uri
+
+    @staticmethod
     def update_series_table() -> None:
         """
         Update the series table to add new data needed for notifications
@@ -206,22 +217,11 @@ class LocalProvider:
             result = connection.cursor().execute(sql)
 
             for entry in result:
-                backdrop = entry["backdrop_path"]
-                poster = entry["poster_path"]
-
-                if shared.DEBUG:  # if we are in debug build we add Devel to the path, this way we can copy release databases to the debug build to test.
-                    backdrop = backdrop.replace(".Devel", '')
-                    poster = poster.replace(".Devel", '')
-                index = poster.find("/data")
-                if index > 0:
-                    if shared.DEBUG:
-                        backdrop = backdrop[:index] + \
-                            ".Devel" + backdrop[index:]
-                        poster = poster[:index] + ".Devel" + poster[index:]
-
+                backdrop = LocalProvider._migration_artwork(entry["backdrop_path"])
+                poster = LocalProvider._migration_artwork(entry["poster_path"])
                 color = entry["color"]
-                if add_color:
-                    color = index > 0 and LocalProvider.compute_badge_color(Path(poster[7:]))
+                if add_color and poster and poster.startswith('file://'):
+                    color = LocalProvider.compute_badge_color(Path(poster[7:]))
                 activate_notification = entry["in_production"] if add_notifications else entry["activate_notification"]
 
                 sql = """UPDATE series SET activate_notification = ?, backdrop_path = ?, poster_path = ?, color = ? WHERE id = ?;"""
@@ -287,20 +287,11 @@ class LocalProvider:
             connection.row_factory = sqlite3.Row
             result = connection.cursor().execute(sql)
             for entry in result:
-                backdrop = entry["backdrop_path"]
-                poster = entry["poster_path"]
-                if shared.DEBUG:
-                    backdrop = backdrop.replace(".Devel", '')
-                    poster = poster.replace(".Devel", '')
-                index = backdrop.find("/data")
-                if index > 0:
-                    if shared.DEBUG:
-                        backdrop = backdrop[:index] + \
-                            ".Devel" + backdrop[index:]
-                        poster = poster[:index] + ".Devel" + poster[index:]
+                backdrop = LocalProvider._migration_artwork(entry["backdrop_path"])
+                poster = LocalProvider._migration_artwork(entry["poster_path"])
                 color = entry["color"]
-                if add_color:
-                    color = index > 0 and LocalProvider.compute_badge_color(Path(poster[7:]))
+                if add_color and poster and poster.startswith('file://'):
+                    color = LocalProvider.compute_badge_color(Path(poster[7:]))
                 if not add_notifications:
                     activate_notification = entry["activate_notification"]
                 elif entry["release_date"]:

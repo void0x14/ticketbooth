@@ -260,16 +260,20 @@ class MainView(Adw.Bin):
             for movie in movies:    # type: ignore
                 if movie.source is not None:
                     new_movie = local.fetch_refresh(movie.source)
-                    if new_movie is not None:
-                        local.update_movie(old=movie, new=new_movie)
+                    if new_movie is None:
+                        activity.missing_metadata += 1
+                        continue
+                    local.update_movie(old=movie, new=new_movie)
 
         series = local.get_all_series()
         if series:
             for serie in series:    # type: ignore
                 if serie.source is not None:
                     new_serie = local.fetch_refresh(serie.source)
-                    if new_serie is not None:
-                        local.update_series(old=serie, new=new_serie)
+                    if new_serie is None:
+                        activity.missing_metadata += 1
+                        continue
+                    local.update_series(old=serie, new=new_serie)
 
     def _on_update_done(self,
                         source: GObject.Object,
@@ -308,6 +312,7 @@ class MainView(Adw.Bin):
                 continue
             new_serie = local.fetch_refresh(serie.source)
             if new_serie is None:
+                activity.missing_metadata += 1
                 continue
 
             # =============================================================================
@@ -397,6 +402,7 @@ class MainView(Adw.Bin):
                 continue
             new_movie = local.fetch_refresh(movie.source)
             if new_movie is None:
+                activity.missing_metadata += 1
                 continue
             release_date = datetime.strptime(
                 new_movie.release_date, '%Y-%m-%d')

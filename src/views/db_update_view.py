@@ -34,7 +34,7 @@ class DbUpdateView(Adw.Bin):
     _progress_bar = Gtk.Template.Child()
     _update_progress_page = Gtk.Template.Child()
     _notification_question = Gtk.Template.Child()
-    _activate_btn = Gtk.Template.Child()
+    _keep_btn = Gtk.Template.Child()
     _deactivate_btn = Gtk.Template.Child()
     _carousel = Gtk.Template.Child()
     _offline_btn = Gtk.Template.Child()
@@ -113,10 +113,11 @@ class DbUpdateView(Adw.Bin):
         updated, missing = task.result()
         description = self._notification_prompt
         if missing:
-            summary = _('Updated: %(updated)d · Kept locally (not found on TMDB): %(missing)d') % {
+            summary = _('Updated: %(updated)d · Not found on TMDB: %(missing)d') % {
                 'updated': updated, 'missing': missing,
             }
-            description = f'{summary}\n\n{description}'
+            notice = _('Metadata could not be refreshed for missing titles. Their saved data is unchanged.')
+            description = f'{summary}\n{notice}\n\n{description}'
         self._notification_question.set_description(description)
         self._carousel.scroll_to(self._notification_question, True)
 
@@ -137,17 +138,7 @@ class DbUpdateView(Adw.Bin):
         logging.debug(f'db update dialog: confim, deactivate notifications')
         self.emit('exit')
 
-    @Gtk.Template.Callback('_on_activate_btn_clicked')
-    def _on_btn_activate_clicked(self, user_data: object | None) -> None:
-        """
-        Callback for "clicked" signal.
-        Exits carousel.
-
-        Args:
-            user_data (object or None): user data passed to the callback.
-
-        Returns:
-            None
-        """
+    @Gtk.Template.Callback('_on_keep_btn_clicked')
+    def _on_keep_btn_clicked(self, widget) -> None:
         shared.schema.set_boolean('db-needs-update', False)
         self.emit('exit')
