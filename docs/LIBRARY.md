@@ -18,8 +18,9 @@ a display:
 
 Both paths report how many movies, shows and episodes were added, watch
 marks and notes merged, and titles skipped. Back up first. Each file is a
-separate transaction: conflicting identities, duplicate records or malformed
-input cancel that file, not a previous import.
+separate transaction. Only local regular JSON files up to 32 MiB are accepted.
+Conflicting identities, duplicate records or malformed input cancel that file,
+not a previous import.
 
 - All movies in the export enter the library. Collection and watchlist
   membership are not separate lists in Ticket Booth. Only a watched flag
@@ -35,6 +36,31 @@ input cancel that file, not a previous import.
 - The importer makes no network requests. New titles use placeholder artwork
   until you refresh their metadata. Ratings, play counts, custom lists and
   notification settings are not transferred.
+
+## Import movies from Griffith
+
+In Griffith, choose **File → Export → CSV** or **XML** (the full list
+plug-ins), or **File → Create backup** for a SQLite ZIP. In Ticket Booth
+choose **Import from Griffith…** instead of **Import**. Check the number
+of new and previously imported films and the sample titles before confirming.
+No network connection or TMDB key is needed.
+
+- Title (original title if blank), original title, year, runtime in minutes,
+  genres, plot, notes and seen status become editable manual movie entries.
+  An unknown year stays blank. No day or month is invented.
+- Repeating an import, even in another format, skips films with the same
+  Griffith number, original title (or title if missing) and year. Existing
+  edits are kept. Changing those identifiers in Griffith can create another
+  entry. Unrelated Ticket Booth and TMDB titles are not matched by name.
+- This is not a complete Griffith restore. Artwork, ratings, cast, loans,
+  other disc/catalogue fields and settings are not imported. Keep the original
+  backup. Do not share it: it can include private preferences.
+- Supported: UTF-8 CSV with headers, UTF-8 XML (`root/movie`) and a Griffith
+  backup ZIP with `griffith.cfg` and a single root-level SQLite `.db` (up to
+  512 MiB). Custom templates and older `.gri` databases are not supported.
+  The importer accepts up to 100,000 movies and 32 MiB of CSV/XML or
+  33,554,432 characters of mapped database fields. Invalid input aborts the
+  import; a failed write rolls back all additions.
 
 ## Without a display
 

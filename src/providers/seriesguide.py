@@ -2,7 +2,9 @@
 """Import SeriesGuide's Movies and Shows JSON exports without contacting TMDB."""
 
 import json
+import os
 import sqlite3
+import stat
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
@@ -12,6 +14,13 @@ from pathlib import Path
 from . import library_schema
 from .library_archive import _unique_object
 from .title_source import TitleSource
+
+
+_MAX_JSON_BYTES = 32 * 1024 * 1024
+
+
+class SeriesGuideSizeError(ValueError):
+    """A SeriesGuide document exceeds the supported size."""
 
 
 @dataclass
@@ -222,8 +231,18 @@ def _import_title(db, record, kind, prefix, summary, seen, local_shows):
 
 def import_seriesguide(directory: Path, source: Path, prefix: str) -> ImportSummary:
     """Merge one export atomically. A bad record invalidates the entire file."""
-    with source.open(encoding='utf-8-sig') as stream:
-        records = _records(json.load(stream, object_pairs_hook=_unique_object))
+    # Bound the bytes actually read, including if the file grows after selection.
+    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK), 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('Choose a local SeriesGuide JSON file')
+        if info.st_size > _MAX_JSON_BYTES:
+            raise SeriesGuideSizeError('SeriesGuide exports must be at most 32 MiB')
+        contents = stream.read(_MAX_JSON_BYTES + 1)
+    if len(contents) > _MAX_JSON_BYTES:
+        raise SeriesGuideSizeError('SeriesGuide exports must be at most 32 MiB')
+    records = _records(json.loads(contents.decode('utf-8-sig'), object_pairs_hook=_unique_object))
+    del contents
     if not records:
         raise ValueError('Empty SeriesGuide export')
     if not directory.exists() and (directory.parent / 'data.db').exists():
@@ -239,7 +258,7 @@ def import_seriesguide(directory: Path, source: Path, prefix: str) -> ImportSumm
         for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
                           library_schema.SEASONS, library_schema.EPISODES):
             db.execute(statement)
-        library_schema.prepare_manual_ids(db)
+        library_schema.prepare_library(db)
         db.execute("INSERT OR IGNORE INTO languages VALUES ('xx', 'Unknown')")
         local_shows = _local_shows(db, records) if kind == 'series' else {}
         for record in records:
