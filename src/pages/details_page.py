@@ -296,9 +296,9 @@ class DetailsView(Adw.NavigationPage):
 
         if self.content.release_date:  # type: ignore
             self._chip1_lbl.set_visible(True)
-            self._chip1_lbl.set_text(date.fromisoformat(
-                # type: ignore
-                self.content.release_date).strftime('%d %b. %Y'))
+            release = self.content.release_date
+            self._chip1_lbl.set_text(release if len(release) == 4 else
+                                     date.fromisoformat(release).strftime('%d %b. %Y'))
 
         if self.content.manual:  # type: ignore
             self._edit_btn.set_visible(True)

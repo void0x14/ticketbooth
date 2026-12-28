@@ -128,6 +128,9 @@ class SearchResultRow(Gtk.Box):
         item = self.source
         if item is None or item in self._pending:
             return
+        # The dialog may close or recycle this row before the insert finishes.
+        window = self.get_ancestor(Gtk.ApplicationWindow)
+        window_ref = window.weak_ref() if window is not None else None
         self._pending.add(item)
         self._add_spinner.set_visible(True)
         self._add_button.set_sensitive(False)
@@ -146,6 +149,10 @@ class SearchResultRow(Gtk.Box):
             self._pending.discard(item)
             if activity.activity_finish(result, source) is not True:
                 activity.error()
+            elif window_ref is not None:
+                owner = window_ref()
+                if owner is not None:
+                    owner.activate_action('win.refresh', None)
             activity.end()
             if item == self.source and self.get_mapped():
                 self._update_button()

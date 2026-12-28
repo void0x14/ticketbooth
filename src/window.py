@@ -294,7 +294,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
             self.lookup_action('add-manual').activate(None)
 
     def _show_library(self) -> None:
-        local.prepare_manual_ids()
+        local.prepare_library()
         self._win_stack.add_named(child=MainView(self), name='main')
         self._win_stack.set_visible_child_name('main')
         if self._manual_entry_pending:
