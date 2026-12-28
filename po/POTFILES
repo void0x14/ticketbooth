@@ -1,6 +1,6 @@
-data/me.iepure.Ticketbooth.desktop.in
-data/me.iepure.Ticketbooth.gschema.xml.in
-data/me.iepure.Ticketbooth.metainfo.xml.in
+data/io.github.void0x14.Ticketbooth.desktop.in
+data/io.github.void0x14.Ticketbooth.gschema.xml.in
+data/io.github.void0x14.Ticketbooth.metainfo.xml.in
 
 src/background_queue.py
 src/main.py

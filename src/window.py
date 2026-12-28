@@ -201,6 +201,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
         super().__init__(**kwargs)
         self.add_action_entries(self._actions, self)
         self._restore_state()
+        self._manual_entry_pending = False
         self.app = kwargs.get("application")
         if shared.DEBUG:
             self.add_css_class('devel')
@@ -265,6 +266,9 @@ class TicketboothWindow(Adw.ApplicationWindow):
             None
         """
 
+        if self._win_stack.get_visible_child() is not None:
+            return
+
         is_first_run = shared.schema.get_boolean('first-run')
         logging.info(f'is first run: {is_first_run}')
         if is_first_run:
@@ -285,9 +289,19 @@ class TicketboothWindow(Adw.ApplicationWindow):
             self.db_update_view.connect('exit', self._on_db_update_exit)
             return
             
+        self._show_library()
+
+    def request_manual_entry(self) -> None:
+        """Wait for setup or migration and never cover an in-progress dialog."""
+        self._manual_entry_pending = self._win_stack.get_visible_child_name() != 'main'
+        if not self._manual_entry_pending and self.get_visible_dialog() is None:
+            self.lookup_action('add-manual').activate(None)
+
+    def _show_library(self) -> None:
         self._win_stack.add_named(child=MainView(self), name='main')
         self._win_stack.set_visible_child_name('main')
-        return
+        if self._manual_entry_pending:
+            self.request_manual_entry()
 
     def _on_network_changed(self, network_monitor: Gio.NetworkMonitor, network_available: bool) -> None:
         """
@@ -320,8 +334,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
         """
 
         logging.info('First setup done')
-        self._win_stack.add_named(child=MainView(self), name='main')
-        self._win_stack.set_visible_child_name('main')
+        self._show_library()
 
     def _on_db_update_exit(self, source: Gtk.Widget) -> None:
         """
@@ -335,8 +348,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
         """
 
         logging.info('Database Update done')
-        self._win_stack.add_named(child=MainView(self), name='main')
-        self._win_stack.set_visible_child_name('main')
+        self._show_library()
 
     def _restore_state(self) -> None:
         """

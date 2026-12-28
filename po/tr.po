@@ -678,6 +678,10 @@ msgctxt "shortcut window"
 msgid "Add title from TMDB"
 msgstr "TMDB'den başlık ekle"
 
+#: data/io.github.void0x14.Ticketbooth.desktop.in src/main.py
+msgid "Add title manually"
+msgstr "Başlığı elle ekle"
+
 #: src/ui/gtk/help-overlay.blp:47
 msgctxt "shortcut window"
 msgid "Add title manually"

@@ -62,27 +62,24 @@ db = data_dir / 'data.db'
 # =============================================================================
 # ⚙️ LOGGING & CRASH HANDLING
 # =============================================================================
-log_dir = data_dir / 'logs'
-log_dir.mkdir(parents=True, exist_ok=True)
-
-faulthandler.enable(file=open(log_dir / 'crash.log', "w"))
-
-if '@debug@' == 'True':
-    DEBUG = True
-    logging.basicConfig(level=logging.DEBUG,
-                        format='%(asctime)s - %(levelname)s - %(message)s',
-                        filename=log_dir / 'ticketbooth.log')
-else:
-    DEBUG = False
-    logging.basicConfig(level=logging.INFO,
-                        format='%(asctime)s - %(levelname)s - %(message)s',
-                        filename=log_dir / 'ticketbooth.log')
-
-handler = SessionFileHandler(filename=log_dir / 'ticketbooth.log')
-handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
-logging.getLogger().addHandler(handler)
-
+DEBUG = '@debug@' == 'True'
 log_files = None
+
+
+def setup_logging() -> None:
+    """Don't rotate the active log when a second launch forwards a command."""
+    global _crash_log
+    log_dir = data_dir / 'logs'
+    log_dir.mkdir(parents=True, exist_ok=True)
+    _crash_log = (log_dir / 'crash.log').open('w')
+    faulthandler.enable(file=_crash_log)
+    logging.basicConfig(
+        level=logging.DEBUG if DEBUG else logging.INFO,
+        format='%(asctime)s - %(levelname)s - %(message)s',
+        handlers=[SessionFileHandler(filename=log_dir / 'ticketbooth.log')],
+        force=True,
+    )
+
 
 # =============================================================================
 # 🚀 GLOBAL OPTIMIZATION OBJECTS

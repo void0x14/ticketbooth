@@ -17,7 +17,6 @@ gi.require_version('Adw', '1')
 import logging
 import os
 import platform
-import subprocess
 import sys
 from gettext import gettext as _
 from gettext import pgettext as C_
@@ -64,19 +63,18 @@ class TicketboothApplication(Adw.Application):
     ]
 
     def __init__(self):
-        super().__init__(application_id=shared.APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        super().__init__(application_id=shared.APP_ID,
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.add_main_option('add-manual', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             _('Add title manually'), None)
+        self.connect('startup', self._on_startup)
 
+    def _on_startup(self, _app: Gio.Application) -> None:
+        """Only the primary instance owns the session logs and window actions."""
+        shared.setup_logging()
         logging.info('Ticket Booth started')
         logging.info(f'Debug: {shared.DEBUG}')
         logging.debug('Python version: %s', sys.version)
-        if os.getenv('FLATPAK_ID') == shared.APP_ID:
-            process = subprocess.run(
-                ('flatpak-spawn', '--host', 'flatpak', '--version'),
-                capture_output=True,
-                encoding='utf-8',
-                check=False,
-            )
-            logging.debug('Flatpak version: %s', process.stdout.rstrip())
         logging.debug('Platform: %s', platform.platform())
         if os.name == 'posix':
             for key, value in platform.uname()._asdict().items():
@@ -91,6 +89,16 @@ class TicketboothApplication(Adw.Application):
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
+
+    def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
+        """Route launcher actions to the primary instance, even on a cold start."""
+        self.activate()
+        if command_line.get_options_dict().contains('add-manual'):
+            window = self.get_active_window()
+            if not isinstance(window, TicketboothWindow):
+                return 1
+            window.request_manual_entry()
+        return 0
 
     def do_activate(self):
         """
@@ -423,4 +431,4 @@ class TicketboothApplication(Adw.Application):
 def main():
     """The application's entry point."""
     app = TicketboothApplication()
-    return app.run([])
+    return app.run(sys.argv)

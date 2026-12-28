@@ -14,3 +14,8 @@ Categories=AudioVideo;Video;TV;Utility;
 Keywords=Movies;Films;Shows;TV;Series;Anime;Watch;List;Library;
 StartupNotify=true
 X-GNOME-UsesNotifications=true
+Actions=AddManual;
+
+[Desktop Action AddManual]
+Name=Add title manually
+Exec=ticketbooth --add-manual
