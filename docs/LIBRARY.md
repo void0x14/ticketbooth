@@ -3,7 +3,49 @@
 Use **Export** in the main menu, choose a ZIP file outside the active library,
 then use **Import** on the receiving device. Transfer the closed ZIP through
 your own storage, not the live SQLite database. The ZIP contains notes and
-watch history in clear text. Ticket Booth does not send it to a service.
+watch history in clear text. Import and Export do not contact a service.
+
+## Sync with Nextcloud
+
+1. In Nextcloud Files, copy the **WebDAV** address of an existing private
+   folder, e.g. `https://cloud.example/remote.php/dav/files/alex/`. Create
+   an app password in your Nextcloud security settings.
+2. In Ticket Booth, turn off offline mode and choose **Menu → Sync with
+   Nextcloud**. Paste the HTTPS address and enter your username and app
+   password separately. Use a server you trust: the ZIP is protected by
+   HTTPS in transit, **not encrypted inside Nextcloud**.
+3. **Preview Changes** reads the folder's `TicketBooth.zip`. Review what
+   each side will receive. Close the dialog to cancel, or confirm to create
+   the ZIP, apply changes, upload, or record a matching shared version.
+4. Repeat on another device using the same folder. Run sync again on the
+   first device to pick up changes made elsewhere. Nothing runs on a timer.
+
+The **whole library** is included when creating the file. Titles missing
+from either device are copied back with available artwork; removal is not
+propagated. For shared titles, sync merges notes, movie watch status and
+TMDB episode progress using the [comparison rules](#compare-edits-before-importing).
+Artwork changes, metadata, settings, manual episode edits and changes to
+the episode list of an existing series are not merged. If the same field
+has incompatible edits or no shared history, neither side wins. Compare
+both libraries, reconcile the differing values, then preview again.
+
+Ticket Booth keeps a private copy of the last shared manifest (including
+notes, without images) under `nextcloud/` in its app data folder for each
+account and address. The password and URL are not saved. The live SQLite
+file is never sent. Only current version 2 exports with stable identities
+are supported. The [comparison limits](#compare-edits-before-importing)
+apply, plus 1 GiB per ZIP and total restored artwork, and 32 MiB per image.
+Temporary staging requires extra disk space.
+
+Use a direct [Nextcloud WebDAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
+endpoint. Redirects and generic WebDAV servers are not supported. The client
+requires Nextcloud's `nextcloud-checksum-update` DAV capability and matching
+strong `ETag` and `OC-ETag` headers on existing files. It rechecks the version
+and sends a [conditional PUT](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1)
+(`If-Match` for updates, `If-None-Match: *` for creation). Do not use a proxy
+that strips these conditions. A server write and a local transaction cannot
+be one atomic operation: if a connection breaks, the server may already
+have accepted the file. Preview again rather than forcing a replacement.
 
 ## Without a display
 

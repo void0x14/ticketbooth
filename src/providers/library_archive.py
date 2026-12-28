@@ -331,7 +331,7 @@ def read_manifest(archive: ZipFile, *, max_bytes: int | None = None):
     return data, version
 
 
-def import_library(directory: Path, source: Path, prefix: str) -> None:
+def import_library(directory: Path, source: Path, prefix: str, *, sync=None) -> None:
     """Merge supported ZIPs in one transaction; unrelated titles stay intact."""
     directory = directory.resolve()
     if not directory.exists() and (directory.parent / "data.db").exists():
@@ -352,6 +352,13 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 db.execute(statement)
             library_schema.prepare_manual_ids(db)
             _check_destination_identities(db, identities, groups)
+            if sync is not None:
+                # A sync applies the approved edits and inserts new titles in
+                # this same transaction. Never replace an existing title.
+                sync.apply(db)
+                for table in ('movies', 'series'):
+                    data[table] = [row for row in data[table]
+                                   if (table, row['id']) in sync.additions]
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}
             assigned = {t: set() for t in _TABLES}
@@ -381,7 +388,8 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                     # ON DELETE CASCADE removes only the replaced show's children.
                     if uid is None and (identifier.startswith('M-') or row['manual']):
                         uid = library_schema.manual_uid(db, table, row['id'])
-                    db.execute(f'DELETE FROM {table} WHERE id = ?', (row['id'],))
+                    if sync is None:
+                        db.execute(f'DELETE FROM {table} WHERE id = ?', (row['id'],))
 
                 for field in _IMAGES[table]:
                     row[field] = _restore_image(archive, directory, table, row, field,
@@ -394,4 +402,6 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 if table == 'episodes' and manual_child and groups:
                     parent = identities['series'][source_id]
                     library_schema.restore_episode_uid(db, row['id'], parent, groups[parent][identifier])
+            if sync is not None:
+                sync.validate_result(db)
         rollback.pop_all()

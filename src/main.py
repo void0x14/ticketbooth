@@ -102,6 +102,9 @@ class TicketboothApplication(Adw.Application):
         self.create_action('preferences', self.on_preferences_action, ['<primary>comma'])
         self.create_action('export', self.do_export)
         self.create_action('import', self.do_import)
+        self.create_action('nextcloud', self.do_nextcloud)
+        shared.schema.bind('offline-mode', self.lookup_action('nextcloud'),
+                           'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -172,6 +175,13 @@ class TicketboothApplication(Adw.Application):
         if shortcuts:
             self.set_accels_for_action(f'app.{name}', shortcuts)
         logging.debug(f'Created action app.{name} ({shortcuts})')
+
+    def do_nextcloud(self, action, parameter):
+        from .dialogs.nextcloud_dialog import NextcloudDialog
+
+        window = self.props.active_window
+        if isinstance(window, TicketboothWindow) and window.can_show_preferences():
+            NextcloudDialog(window).present(window)
 
     def do_export(self, widget: Gtk.Widget, user_data: object | None):
         """

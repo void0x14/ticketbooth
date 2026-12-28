@@ -10,6 +10,7 @@ src/window.py
 src/dialogs/add_manual_dialog.py
 src/dialogs/add_tmdb_dialog.py
 src/dialogs/edit_season_dialog.py
+src/dialogs/nextcloud_dialog.py
 
 src/pages/details_page.py
 src/pages/edit_episode_page.py

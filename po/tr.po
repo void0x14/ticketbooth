@@ -1356,3 +1356,99 @@ msgstr "Bu sezon kaydedilmemiş üst veriler içerir."
 #, fuzzy
 #~ msgid "series"
 #~ msgstr "Diziler"
+
+#: src/ui/views/main_view.blp
+msgid "Sync with _Nextcloud…"
+msgstr "_Nextcloud ile Eşitle…"
+
+#: src/dialogs/nextcloud_dialog.py
+msgid "Nextcloud Sync"
+msgstr "Nextcloud ile Eşitle"
+
+msgid "Paste the HTTPS WebDAV address from Nextcloud Files. Use an app password. Login details are not saved."
+msgstr "Nextcloud Dosyalar’daki HTTPS WebDAV adresini yapıştırın. Uygulama parolası kullanın. Giriş bilgileriniz kaydedilmez."
+
+msgid "WebDAV folder URL"
+msgstr "WebDAV klasör adresi"
+
+msgid "Username"
+msgstr "Kullanıcı adı"
+
+msgid "App password"
+msgstr "Uygulama parolası"
+
+msgid "Preview reads TicketBooth.zip without uploading anything. This ZIP includes private notes, watch history and artwork. It is not encrypted."
+msgstr "Önizleme yalnızca TicketBooth.zip dosyasını okur. Özel notlarınızı, izleme geçmişinizi ve görselleri içeren bu ZIP şifreli değildir."
+
+msgid "Preview Changes"
+msgstr "Değişiklikleri Önizle"
+
+msgid "Turn off offline mode to sync."
+msgstr "Eşitlemek için çevrim dışı kipi kapatın."
+
+msgid "Enter an HTTPS folder URL, username and app password. Do not put credentials or a query in the URL."
+msgstr "HTTPS klasör adresini, kullanıcı adını ve uygulama parolasını girin. Adrese giriş bilgisi veya sorgu eklemeyin."
+
+msgid "Could not prepare a temporary folder. Check free space."
+msgstr "Geçici klasör oluşturulamadı. Boş alanı denetleyin."
+
+msgid "Comparing libraries…"
+msgstr "Kitaplıklar karşılaştırılıyor…"
+
+msgid "Syncing libraries…"
+msgstr "Kitaplıklar eşitleniyor…"
+
+msgid "This folder does not advertise the required Nextcloud WebDAV features. Use the direct address from Nextcloud Files."
+msgstr "Bu klasör gerekli Nextcloud WebDAV özelliklerini bildirmiyor. Nextcloud Dosyalar’daki doğrudan adresi kullanın."
+
+msgid "The Nextcloud file changed, is locked or has no strong ETag. Preview again before syncing."
+msgstr "Nextcloud dosyası değişti, kilitli ya da geçerli sürüm etiketi yok. Eşitlemeden önce yeniden önizleyin."
+
+msgid "notes"
+msgstr "notlar"
+
+msgid "watch status"
+msgstr "izleme durumu"
+
+#, python-format
+msgid "Conflict in %(field)s for “%(title)s”. Reconcile this on both devices, then preview again."
+msgstr "“%(title)s” için %(field)s farklı. İki aygıtta da aynı değeri kaydedip yeniden önizleyin."
+
+msgid "The library changed. Preview again before syncing."
+msgstr "Kitaplık değişti. Eşitlemeden önce yeniden önizleyin."
+
+#, python-format
+msgid "WebDAV returned HTTP %d. Check the folder, username and app password."
+msgstr "WebDAV, HTTP %d hatası döndürdü. Klasörü, kullanıcı adını ve uygulama parolasını denetleyin."
+
+msgid "Connection interrupted. Preview again to check the server copy."
+msgstr "Bağlantı kesildi. Sunucudaki kopyayı denetlemek için yeniden önizleyin."
+
+msgid "Sync could not finish. Check the HTTPS connection, ZIP format and free space. Preview again before retrying."
+msgstr "Eşitleme tamamlanamadı. HTTPS bağlantısını, ZIP biçimini ve boş alanı denetleyip yeniden önizleyin."
+
+msgid "Sync complete."
+msgstr "Eşitleme tamamlandı."
+
+#, python-format
+msgid "This device receives: titles %(titles)d, edits %(edits)d"
+msgstr "Bu aygıta: %(titles)d yeni içerik, %(edits)d değişiklik"
+
+#, python-format
+msgid "Nextcloud receives: titles %(titles)d, edits %(edits)d"
+msgstr "Nextcloud’a: %(titles)d yeni içerik, %(edits)d değişiklik"
+
+msgid "Create TicketBooth.zip"
+msgstr "TicketBooth.zip Oluştur"
+
+msgid "Apply and Upload"
+msgstr "Uygula ve Yükle"
+
+msgid "Apply to This Device"
+msgstr "Bu Aygıta Uygula"
+
+msgid "Save Shared Version"
+msgstr "Ortak Sürümü Kaydet"
+
+msgid "Missing titles are copied back, not deleted. For existing titles, only notes, movie watch status and TMDB episode progress sync."
+msgstr "Eksik içerikler silinmez, geri kopyalanır. Mevcut içeriklerde yalnızca notlar, filmlerin izlenme durumu ve TMDB bölüm ilerlemesi eşitlenir."

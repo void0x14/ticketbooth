@@ -3,6 +3,7 @@
 
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -273,6 +274,104 @@ def compare_libraries(base: Path, local: Path, incoming: Path) -> dict:
     return report
 
 
+def _write_updates(db, updates, changed_shows):
+    for statement, params in updates:
+        if db.execute(statement, params).rowcount != 1:
+            raise ValueError('Could not update matching local title')
+    if changed_shows:
+        _refresh_series(db, changed_shows.copy())
+    if updates:
+        _check_local_size(db)
+
+
+class SyncConflict(ValueError):
+    """A stale local preview or divergent edits. Never include note contents."""
+
+    title = None
+    field = None
+
+    @classmethod
+    def for_edit(cls, snapshot, kind, identifier, field):
+        conflict = cls('Conflicting edits')
+        table = 'movies' if kind == 'movie' else 'series'
+        with ZipFile(snapshot) as archive:
+            data, _ = read_manifest(archive, max_bytes=_MAX_MANIFEST_BYTES)
+        title = next(row['title'] for row in data[table] if row['id'] == identifier)
+        conflict.title = (title or identifier)[:96]
+        conflict.field = field
+        return conflict
+
+
+def _by_id(records):
+    return {(kind, identifier): (identity, fields)
+            for kind, identity, identifier, fields in records}
+
+
+@dataclass(repr=False)
+class SyncPlan:
+    """One direction of sync. SQL and field values stay inside the provider."""
+
+    expected: dict
+    additions: set
+    updates: list
+    changed_shows: set
+
+    def apply(self, db):
+        db.row_factory = sqlite3.Row
+        if self.expected != _by_id(_live_titles(db)):
+            raise SyncConflict('Library changed after preview')
+        _write_updates(db, self.updates, self.changed_shows)
+
+    @staticmethod
+    def validate_result(db):
+        # Check combined limits and hierarchy before committing additions.
+        _live_titles(db)
+
+
+def _sync_plan(base, here, there, snapshot):
+    report, updates, shows = _plan(base, here, there)
+    if report['conflicts']:
+        for change in report['changes']:
+            for field, source in change['fields'].items():
+                if source == 'conflict':
+                    identifier = change.get('series_tmdb_id', change['ids']['local'])
+                    raise SyncConflict.for_edit(snapshot, change['kind'], identifier, field)
+    additions = set()
+    for item in report['unresolved']:
+        if item['kind'] == 'episode':
+            # Whole new titles include their episodes. Don't match manual
+            # episodes or transplant children into an existing series.
+            continue
+        ids = item['ids']
+        if item['reason'] == 'unknown_identity':
+            raise ValueError('Cannot sync titles without stable identities')
+        if 'incoming' in ids and 'local' not in ids:
+            table = 'movies' if item['kind'] == 'movie' else 'series'
+            additions.add((table, ids['incoming']))
+    return SyncPlan(_by_id(here), additions, updates, shows)
+
+
+def plan_sync(base: Path | None, local: Path, incoming: Path | None):
+    """Both directions use a single preview. A missing title is never a deletion."""
+    original = _archive_titles(base, 'base') if base else []
+    here = _archive_titles(local, 'local')
+    there = _archive_titles(incoming, 'incoming') if incoming else []
+    # Two independently added copies have no ancestor. Pair only if every
+    # supported field already agrees, including after a lost PUT response.
+    known = {(kind, identity) for kind, identity, _, _ in original}
+    new = {(kind, identity): (identifier, fields) for kind, identity, identifier, fields in here
+           if identity and (kind, identity) not in known}
+    for kind, identity, _, fields in there:
+        if (kind, identity) in new:
+            identifier, local_fields = new[kind, identity]
+            for field, value in fields.items():
+                if value != local_fields[field]:
+                    if kind == 'episode':
+                        identifier = identity[1][0]
+                    raise SyncConflict.for_edit(local, kind, identifier, field)
+    return _sync_plan(original, here, there, local), _sync_plan(original, there, here, incoming)
+
+
 def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
     """Recompute against the live library under one lock. Never accept a stale plan."""
     original = _archive_titles(base, 'base')
@@ -290,15 +389,7 @@ def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
             if report['conflicts']:
                 db.rollback()
                 return report | {'applied': 0}
-            for statement, params in updates:
-                if db.execute(statement, params).rowcount != 1:
-                    raise ValueError('Could not update matching local title')
-            if changed_shows:
-                _refresh_series(db, changed_shows)
-            if updates:
-                # Independent edits can exceed the limit together. Don't leave a
-                # library that this command can no longer read on the next run.
-                _check_local_size(db)
+            _write_updates(db, updates, changed_shows)
     except UnicodeError as error:
         raise ValueError('Invalid UTF-8 in the local library') from error
     except sqlite3.Error as error:
