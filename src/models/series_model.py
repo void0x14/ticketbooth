@@ -109,12 +109,12 @@ class SeriesModel(GObject.GObject):
     def completed(self) -> bool:
         return self.watched and not self.is_open
 
-    def released_episodes(self, season: SeasonModel) -> list:
+    def released_episodes(self, season_number: int, episodes) -> list:
         latest = series_progress.last_aired(self.last_episode_number)
-        return [episode for episode in season.episodes
+        return [episode for episode in episodes
                 if series_progress.episode_is_available(
                     self.manual, latest, self.last_air_date, self.next_air_date,
-                    self.status, self.release_date, season.number, episode.number)]
+                    self.status, self.release_date, season_number, episode.number)]
 
     @property
     def seasons(self):
