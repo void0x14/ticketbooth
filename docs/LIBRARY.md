@@ -3,7 +3,54 @@
 Use **Export** in the main menu, choose a ZIP file outside the active library,
 then use **Import** on the receiving device. Transfer the closed ZIP through
 your own storage, not the live SQLite database. The ZIP contains notes and
-watch history in clear text. Ticket Booth does not send it to a service.
+watch history in clear text. Import and Export do not contact a service.
+
+## Sync with Nextcloud
+
+1. In Nextcloud Files, copy the **WebDAV** address of an existing private
+   folder, e.g. `https://cloud.example/remote.php/dav/files/alex/`. Create
+   an app password in your Nextcloud security settings.
+2. In Ticket Booth, turn off offline mode and choose **Menu → Sync with
+   Nextcloud**. Paste the HTTPS address and enter your username and app
+   password separately. Use a server you trust: the ZIP is protected by
+   HTTPS in transit, **not encrypted inside Nextcloud**.
+3. **Preview Changes** reads the folder's `TicketBooth.zip`. Review what
+   each side will receive. Close the dialog to cancel, or confirm to create
+   the ZIP, apply changes, upload, or record a matching shared version.
+4. Repeat on another device using the same folder. Run sync again on the
+   first device to pick up changes made elsewhere. Nothing runs on a timer.
+
+The **whole library** is included when creating the file. Titles missing
+from either device are copied back with available artwork; removal is not
+propagated. For shared titles, sync merges notes, movie watch status and
+TMDB episode progress using the [comparison rules](#compare-edits-before-importing).
+Artwork changes, metadata, settings, manual episode edits and changes to
+the episode list of an existing series are not merged. Episode air dates
+are included with new series and existing dates are preserved in the server
+archive. If the same field
+has incompatible edits or no shared history, neither side wins. Compare
+both libraries, reconcile the differing values, then preview again.
+
+Ticket Booth keeps a private copy of the last shared manifest (including
+notes, without images) under `nextcloud/` in its default app data folder,
+separately for each selected library, account and address. For an older
+selected library, the next sync can read that library's previous manifest
+and save a new common version privately without deleting the old file.
+The password and URL are not saved. The live SQLite
+file is never sent. Only current version 2 exports with stable identities
+are supported. The [comparison limits](#compare-edits-before-importing)
+apply, plus 1 GiB per ZIP and total restored artwork, and 32 MiB per image.
+Temporary staging requires extra disk space.
+
+Use a direct [Nextcloud WebDAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
+endpoint. Redirects and generic WebDAV servers are not supported. The client
+requires Nextcloud's `nextcloud-checksum-update` DAV capability and matching
+strong `ETag` and `OC-ETag` headers on existing files. It rechecks the folder
+and version before sending a [conditional PUT](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1)
+(`If-Match` for updates, `If-None-Match: *` for creation). Do not use a proxy
+that strips these conditions. A server write and a local transaction cannot
+be one atomic operation: if a connection breaks, the server may already
+have accepted the file. Preview again rather than forcing a replacement.
 
 ## Sync your TMDB watchlist
 
@@ -59,6 +106,40 @@ The local writer lock cannot coordinate separate devices. Keep conflict
 copies outside the live folder until you have compared backups. A missing
 library, different database identity or extra file in the library root
 blocks opening instead of silently creating a replacement.
+
+## Import from SeriesGuide
+
+Export **Movies** and **Shows** in SeriesGuide. In Ticket Booth choose
+**Import from SeriesGuide…** from the main menu, select one JSON file and
+confirm. Repeat for the other file. The regular **Import** action is still
+for Ticket Booth ZIPs. With the app closed, the same importer works without
+a display:
+
+    ticketbooth --import-seriesguide /path/to/seriesguide-movies.json
+    ticketbooth --import-seriesguide /path/to/seriesguide-shows.json
+
+Both paths import into the active library, not necessarily the default folder.
+A folder choice takes effect in the desktop app after restart. Both paths
+report how many movies, shows and episodes were added, watch
+marks and notes merged, and titles skipped. Back up first. Each file is a
+separate transaction. Only local regular JSON files up to 32 MiB are accepted.
+Conflicting identities, duplicate records or malformed input cancel that file,
+not a previous import.
+
+- All movies in the export enter the library. Collection and watchlist
+  membership are not separate lists in Ticket Booth. Only a watched flag
+  counts as watched; a skipped episode is not watched.
+- Matching TMDB IDs add progress without unwatching anything. Local metadata
+  and nonempty notes win. Shows can gain new seasons and episodes. A movie
+  and a show with the same numeric ID remain separate.
+- Use full [SeriesGuide exports](https://github.com/UweTrottmann/SeriesGuide/blob/dev/docs/backup-json-schema.md),
+  not Lists or minimal import templates. Ticket Booth does not guess by title
+  or convert TVDB or IMDb numbers to TMDB IDs. A legacy title, including a
+  show with unmapped children, is skipped as a unit rather than importing
+  incomplete watch progress.
+- The importer makes no network requests. New titles use placeholder artwork
+  until you refresh their metadata. Ratings, play counts, custom lists and
+  notification settings are not transferred.
 
 ## Import movies from Griffith
 
@@ -238,6 +319,18 @@ are never copied or changed.
   omitted by that exporter use placeholders. A damaged version 2 picture
   aborts the database merge; an incomplete export does not replace a backup.
 
+### Episode air dates
+
+Expand a season to see when each episode aired or is due. **Today** refers
+to the local calendar date, not a confirmed broadcast time or streaming
+availability. The date does not change watch progress. Older libraries,
+manual episodes and episodes without a valid date show **Air date unknown**.
+Refresh an existing TMDB series to fetch dates with its season details.
+
+Version 2 ZIPs may carry an optional top-level `episode_air_dates` map of
+TMDB episode IDs to `YYYY-MM-DD` dates. Older readers ignore this map and
+drop it on re-export. Episode rows themselves are unchanged.
+
 ### Compatibility of manual titles
 
 Opening the desktop library or successfully importing a ZIP initializes
@@ -273,3 +366,39 @@ instead has a manual title occupying an incoming TMDB number, the import
 stops without changing the library. TMDB numbers cannot be reassigned.
 
 This is an explicit snapshot transfer, not automatic two-way synchronization.
+
+## Sync watch history with Trakt
+
+Open **Preferences → Trakt → Sync Watch History**. Connecting is optional.
+Enter the public client ID from [your Trakt app](https://app.trakt.tv/settings/apps)
+and approve the displayed device code on Trakt. Never enter a client secret or
+Trakt password here. The token lives only in this dialog; closing it stops
+polling and forgets the token. Manage linked apps on Trakt to revoke access.
+
+Review the comparison and choose a direction:
+
+- **Mark watched here** adds watches for matching films and episodes in
+  Ticket Booth in one transaction. No data goes to your Trakt history.
+- **Send to Trakt** adds up to 100 listed watches per confirmation. Only
+  media IDs and an unknown watch date are submitted. Trakt can automatically
+  remove watched items from its watchlist. Refresh to review the next batch.
+
+Both actions recheck the comparison first. Repeated plays count once; the app
+doesn't copy dates, ratings, notes or lists, undo watches, or create titles.
+Episodes must match on TMDB episode and series IDs, season and episode number.
+Manual entries and conflicts are skipped. If a remote play has no usable
+TMDB ID, uploads of that type are withheld to avoid duplicate plays.
+Episodes that have not yet aired are not synced in either direction.
+Trakt has no duplicate protection for simultaneous uploads from other devices.
+After an uncertain send, check Trakt before proceeding; there is no auto-retry.
+
+**Offline:** Open a local JSON array from the [Trakt API](https://developer.trakt.tv/)
+(`GET /users/me/history`, not a watchlist). This never contacts Trakt and
+only offers local changes. With the desktop app closed you can also run:
+
+```sh
+ticketbooth --trakt-history history.json          # preview
+ticketbooth --trakt-history history.json --apply  # add matched watches
+```
+
+History reads are limited to 250,000 plays, and local files to 32 MiB.

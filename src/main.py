@@ -23,6 +23,7 @@ from contextlib import ExitStack
 from gettext import gettext as _
 from gettext import pgettext as C_
 from typing import Callable
+from pathlib import Path
 from datetime import datetime 
 import threading
 
@@ -45,6 +46,7 @@ from .widgets.poster_button import PosterButton
 from .widgets.search_result_row import SearchResultRow
 from .window import TicketboothWindow
 from .providers.local_provider import LocalProvider as local
+from .providers.seriesguide import ImportSummary, SeriesGuideSizeError, import_seriesguide
 
 class TicketboothApplication(Adw.Application):
     """The main application singleton class."""
@@ -103,7 +105,9 @@ class TicketboothApplication(Adw.Application):
         self.create_action('quit', lambda *_: self.quit(), ['<primary>q'])
         self._library = ExitStack()
         try:
-            shared.use_library(self._library.enter_context(shared.location.active(writable=True)))
+            folder, identity = self._library.enter_context(
+                shared.location.active_selection(writable=True))
+            shared.use_library(folder, identity)
         except (OSError, ValueError, sqlite3.Error) as error:
             logging.error('Cannot open the selected library: %s', error)
             self._library = None
@@ -113,7 +117,12 @@ class TicketboothApplication(Adw.Application):
         self.create_action('preferences', self.on_preferences_action, ['<primary>comma'])
         self.create_action('export', self.do_export)
         self.create_action('import', self.do_import)
-        self.create_action('import-griffith', choose_griffith_file)
+        self.create_action('import-seriesguide', self.do_import)
+        self.create_action('import-griffith', self.do_import)
+        self.create_action('nextcloud', self.do_nextcloud)
+        shared.network_settings.bind(
+            'offline-mode', self.lookup_action('nextcloud'), 'enabled',
+            Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -208,6 +217,13 @@ class TicketboothApplication(Adw.Application):
         if shortcuts:
             self.set_accels_for_action(f'app.{name}', shortcuts)
         logging.debug(f'Created action app.{name} ({shortcuts})')
+
+    def do_nextcloud(self, action, parameter):
+        from .dialogs.nextcloud_dialog import NextcloudDialog
+
+        window = self.props.active_window
+        if isinstance(window, TicketboothWindow) and window.can_show_preferences():
+            NextcloudDialog(window).present(window)
 
     def do_export(self, widget: Gtk.Widget, user_data: object | None):
         """
@@ -332,129 +348,145 @@ class TicketboothApplication(Adw.Application):
             logging.info("Export failed")
 
 
-    def do_import(self, new_state: None, source: Gtk.Widget) -> None:
-        """
-        Callback for the app.import action
+    def _set_import_enabled(self, enabled: bool) -> None:
+        for name in ('import', 'import-seriesguide', 'import-griffith', 'quit'):
+            self.lookup_action(name).set_enabled(enabled)
 
-        Args:
-            new_state (None): the new state of the action
-            source (Gtk.Widget): the widget that triggered the action
+    def do_import(self, action: Gio.SimpleAction, parameter: GLib.Variant | None) -> None:
+        """Keep the selected file, destination and origin window together."""
+        window = self.props.active_window
+        if window is None:
+            return
 
-        Returns:
-            None
-        """
+        self.hold()
+        self._set_import_enabled(False)
 
-        logging.info('Import requested')
-        logging.info('Opening file dialog to select import location')
+        def release():
+            self._set_import_enabled(True)
+            self.release()
+
+        if action.get_name() == 'import-griffith':
+            choose_griffith_file(window, release)
+            return
+
+        seriesguide = action.get_name() == 'import-seriesguide'
+        destination = shared.data_dir
         dialog = Gtk.FileDialog.new()
         dialog.set_modal(True)
+        if seriesguide:
+            dialog.set_title(_("Open a SeriesGuide Movies or Shows JSON file"))
 
         file_filter_store = Gio.ListStore.new(Gtk.FileFilter)
         file_filter = Gtk.FileFilter()
-        file_filter.add_suffix("zip")
+        file_filter.add_suffix("json" if seriesguide else "zip")
         file_filter_store.append(file_filter)
-
         dialog.set_filters(file_filter_store)
-        dialog.open(self.props.active_window, None, self._on_file_open_complete, None)
 
-    def _on_file_open_complete(self,
-                               source: Gtk.Widget,
-                               result: Gio.AsyncResult,
-                               user_data: object | None) -> None:
-        """
-        Callback for the file dialog.
-        Finishes the file selection and, if successfull, asks for confirmation
+        def selected(source, result):
+            try:
+                path = source.open_finish(result).get_path()
+            except GLib.GError as exc:
+                release()
+                if not exc.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                    self._import_message(window, _("Import failed"), _("Could not open the file."))
+                return
 
-        Args:
-            source (Gtk.Widget): caller widget
-            result (Gio.AsyncResult): a Gio.AsyncResult
-            user_data (object or None): additional data passed to the callback
+            if not path or not window.get_visible():
+                release()
+                if not path:
+                    self._import_message(window, _("Import failed"), _("Choose a local file."))
+                return
 
-        Returns:
-            None
-        """
-
-        try:
-            archive = source.open_finish(result)
-
-            dialog = Adw.AlertDialog.new(
+            confirm = Adw.AlertDialog.new(
                 heading=_("Confirm Import?"),
-                body=_("Importing a library will merge it with the current library. This action cannot be undone and in case of conflicts, the new data will be kept."),
+                body=(_("Add SeriesGuide titles and watched marks. Existing notes and watched marks are kept. Titles without matching TMDB IDs are skipped.")
+                      if seriesguide else
+                      _("Importing a library will merge it with the current library. This action cannot be undone and in case of conflicts, the new data will be kept.")),
             )
-            dialog.add_response('cancel', C_('alert dialog action', '_Cancel'))
-            dialog.add_response('import', C_('alert dialog action', '_Import'))
-            dialog.set_default_response('import')
-            dialog.set_close_response('cancel')
-            dialog.set_response_appearance('import', Adw.ResponseAppearance.SUGGESTED)
-            dialog.choose(self.props.active_window, None, self._on_import_alert_dialog_choose, archive.get_path())
+            confirm.add_response('cancel', C_('alert dialog action', '_Cancel'))
+            confirm.add_response('import', C_('alert dialog action', '_Import'))
+            confirm.set_default_response('import')
+            confirm.set_close_response('cancel')
+            confirm.set_response_appearance('import', Adw.ResponseAppearance.SUGGESTED)
 
-        except GLib.GError:
-            logging.info("Import cancelled")
+            def respond(_dialog, response):
+                if response != 'import' or not window.get_visible():
+                    release()
+                    return
+                self._run_import(window, path, destination, seriesguide, release)
 
-    def _on_import_alert_dialog_choose(self,
-                                       source: GObject.Object | None,
-                                       result: Gio.AsyncResult,
-                                       user_data: object | None) -> None:
-        """
-        Callback for the import confirmation dialog.
-        If the user confirms the import, the import process is started.
+            confirm.connect('response', respond)
+            confirm.present(window)
 
-        Args:
-            dialog (Adw.AlertDialog): the dialog that triggered the response
-            response (int): the response code
+        dialog.open(window, None, selected)
 
-        Returns:
-            None
-        """
-        result = Adw.AlertDialog.choose_finish(source, result)
-
-        if result == 'cancel':
-            logging.info("Import cancelled")
+    @staticmethod
+    def _import_message(window, heading, body) -> None:
+        if not window.get_visible():
             return
+        dialog = Adw.AlertDialog.new(heading=heading, body=body)
+        dialog.set_body_use_markup(False)
+        dialog.add_response('ok', C_('alert dialog action', '_OK'))
+        dialog.set_close_response('ok')
+        dialog.set_default_response('ok')
+        dialog.present(window)
+
+    def _run_import(self, window, path: str, destination: Path, seriesguide: bool, release) -> None:
+        """Read asynchronously; SQLite serializes writes by independent processes."""
+        summary: ImportSummary | None = None
+        too_large = False
+
+        def run_import(_activity):
+            nonlocal summary, too_large
+            if not seriesguide:
+                return local.import_data(path)
+            try:
+                summary = import_seriesguide(destination, Path(path), shared.PREFIX,
+                                             create_db=(destination == shared.location.default))
+                local.get_language_by_code.cache_clear()
+                return True
+            except SeriesGuideSizeError:
+                too_large = True
+                return False
+            except Exception as exc:
+                logging.warning('SeriesGuide import failed: %s', type(exc).__name__)
+                return False
+
+        def complete(source, result, cancellable, activity):
+            success = activity.activity_finish(result, activity)
+            activity.task_function = None
+            if not success:
+                activity.error()
+            activity.end()
+            release()
+            if not window.get_visible():
+                return
+
+            if success:
+                window.activate_action('win.refresh', None)
+                body = _("The library has been imported successfully.")
+                if summary is not None:
+                    body = _("Movies added: {movies}\nShows added: {shows}\nEpisodes added: {episodes}\n"
+                             "Watch marks merged: {marks}\nNotes merged: {notes}\n"
+                             "Titles skipped for missing TMDB IDs: {skipped}").format(
+                        movies=summary.movies_added, shows=summary.shows_added, episodes=summary.episodes_added,
+                        marks=summary.watch_marks_merged, notes=summary.notes_merged, skipped=summary.titles_skipped)
+                self._import_message(window, _("Import Completed"), body)
+            elif too_large:
+                self._import_message(window, _("Import failed"), _("SeriesGuide exports must be at most 32 MiB. No changes were made."))
+            elif seriesguide:
+                self._import_message(window, _("Import failed"), _("Select a valid SeriesGuide Movies or Shows JSON export. Conflicting IDs or invalid records cancel the entire import."))
+            else:
+                self._import_message(window, _("Import failed"), _("Please check the selected archive and try again. For Griffith files, choose Import from Griffith."))
 
         BackgroundQueue.add(
             activity=BackgroundActivity(
                 activity_type=ActivityType.ADD,
                 title=C_('Background activity title', 'Importing library'),
-                task_function=lambda _: local.import_data(user_data)),
-            on_done=self._on_import_done
+                task_function=run_import),
+            on_done=complete
         )
 
-
-    def _on_import_done(self,
-                     source: GObject.Object,
-                     result: Gio.AsyncResult,
-                     cancellable: Gio.Cancellable,
-                     activity: BackgroundActivity):
-        """Callback to complete async activity"""
-
-        result = activity.activity_finish(result, activity)
-        if not result:
-            activity.error()
-        activity.end()
-        if self.props.active_window is None:
-            return
-        
-        if result:
-            self.props.active_window.activate_action('win.refresh', None)
-            logging.info("Import completed successfully")
-            dialog = Adw.AlertDialog.new(
-                heading=_("Import Completed"),
-                body=_("The library has been imported successfully."),
-            )
-            dialog.set_close_response('ok')
-            dialog.add_response('ok', C_('alert dialog action', '_OK'))
-            dialog.set_default_response('ok')
-            dialog.present(self.props.active_window)
-        else:
-            dialog = Adw.AlertDialog.new(
-                heading=_("Import failed"),
-                body=_("Please check the selected archive and try again. For Griffith files, choose Import from Griffith."),
-            )
-            dialog.set_close_response('ok')
-            dialog.add_response('ok', C_('alert dialog action', '_OK'))
-            dialog.set_default_response('ok')
-            dialog.present(self.props.active_window)
 
 def main():
     """The application's entry point."""

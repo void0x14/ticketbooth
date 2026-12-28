@@ -121,6 +121,7 @@ class LocalProvider:
             connection.execute(library_schema.SERIES)
             connection.execute(library_schema.SEASONS)
             connection.execute(library_schema.EPISODES)
+            connection.execute(library_schema.EPISODE_AIR_DATES)
             connection.commit()
 
     @staticmethod
@@ -148,6 +149,8 @@ class LocalProvider:
         with sqlite3.connect(shared.db) as connection:
 
             connection.execute("BEGIN IMMEDIATE")
+            # Legacy migration reads every season before the library is shown.
+            library_schema.prepare_series_indexes(connection)
             sql = """pragma table_info(series)"""
             result = connection.cursor().execute(sql).fetchall()
 
@@ -368,6 +371,7 @@ class LocalProvider:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
             library_schema.prepare_library(connection)
+            library_schema.prepare_series_indexes(connection)
             version, = connection.execute('PRAGMA user_version').fetchone()
             if version >= series_progress.DB_VERSION:
                 return
@@ -617,6 +621,10 @@ class LocalProvider:
                         episode.title,
                         episode.watched
                     ))
+                    if episode.air_date is not None and not serie.manual:
+                        connection.execute(
+                            'INSERT INTO episode_air_dates (episode_id, air_date) VALUES (?, ?)',
+                            (episode.id, episode.air_date.isoformat()))
                     if episode.id in retained:
                         library_schema.restore_episode_uid(connection, episode.id, uid,
                                                            retained[episode.id])
@@ -811,6 +819,8 @@ class LocalProvider:
             result = connection.cursor().execute(sql).fetchone()
             return result[0] if result else 0
 
+    @staticmethod
+    def mark_watched_movie(id: str, watched: bool) -> int | None:
         """
         Sets the watched flag on the movie with the provided id.
 
@@ -896,6 +906,13 @@ class LocalProvider:
             return seasons
 
     @staticmethod
+    def season_watch_states(show: str) -> dict[int, tuple[int, int, int]]:
+        """Read counts only; no episode artwork, models or widgets until expansion."""
+        with sqlite3.connect(shared.db) as db:
+            db.execute('BEGIN')
+            return series_progress.season_states(db, show)
+
+    @staticmethod
     def get_season_episodes(show: str, season_num: int) -> List[EpisodeModel]:
         """
         Retrieves the episodes for a season of a show.
@@ -911,8 +928,8 @@ class LocalProvider:
         episodes = []
 
         with sqlite3.connect(shared.db) as connection:
-            sql = """SELECT *
-                     FROM episodes
+            sql = """SELECT episodes.*, air_date
+                     FROM episodes LEFT JOIN episode_air_dates ON episode_id = episodes.id
                      WHERE show_id = ? AND
                            season_number = ?
                      ORDER BY number;"""
@@ -1057,17 +1074,22 @@ class LocalProvider:
                 return []
 
     @staticmethod
-    def mark_watched_season(id: str, season: int, watched: bool) -> None:
+    def mark_watched_season(id: str, season: int, watched: bool) -> bool:
         """Change just the released episodes and update progress in one transaction."""
         with sqlite3.connect(shared.db) as connection:
             connection.execute('BEGIN IMMEDIATE')
             meta = series_progress.metadata_for(connection, id)
             if meta is None:
-                return
-            episodes = series_progress.aired_episodes(meta, series_progress.episodes_for(connection, id))
+                return False
+            rows = connection.execute('SELECT id, season_number, number, watched FROM episodes '
+                                      'WHERE show_id = ? AND season_number = ?', (id, season))
+            episodes = series_progress.aired_episodes(meta, rows)
+            if not episodes:
+                return False
             connection.executemany('UPDATE episodes SET watched = ? WHERE id = ?',
-                                   ((watched, row[0]) for row in episodes if row[1] == season))
+                                   ((watched, row[0]) for row in episodes))
             series_progress.refresh_progress(connection, id, mark_notification_read=watched)
+            return True
 
     @staticmethod
     def delete_series(id: str) -> int | None:
@@ -1330,7 +1352,9 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = """SELECT * FROM episodes WHERE id = ?;"""
+            sql = """SELECT episodes.*, air_date
+                     FROM episodes LEFT JOIN episode_air_dates ON episode_id = episodes.id
+                     WHERE id = ?;"""
             result = connection.cursor().execute(sql, (id,)).fetchone()
             if result:
                 episode = EpisodeModel(t=result)

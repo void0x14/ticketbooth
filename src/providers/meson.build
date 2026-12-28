@@ -11,6 +11,8 @@ sources = [
   'title_source.py',
   'tmdb_client.py',
   'tmdb_watchlist.py',
+  'trakt_client.py',
+  'trakt_sync.py',
   'tmdb_provider.py',
   'images.py',
   'local_provider.py',
@@ -19,8 +21,10 @@ sources = [
   'library_compare.py',
   'library_query.py',
   'library_schema.py',
+  'nextcloud.py',
   'series_progress.py',
   'library_location.py',
+  'seriesguide.py',
 ]
 
 install_data(sources, install_dir: providersdir)

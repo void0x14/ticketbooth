@@ -63,6 +63,27 @@ def metadata_for(db, show_id):
                       'FROM series WHERE id = ?', (show_id,)).fetchone()
 
 
+def season_states(db, show_id):
+    """Return total, released and watched counts for each season in display order."""
+    meta = metadata_for(db, show_id)
+    if meta is None:
+        return {}
+    manual, number, *schedule = meta
+    latest = last_aired(number)
+    rows = db.execute('SELECT season_number, number, watched FROM episodes '
+                      'WHERE show_id = ? ORDER BY season_number, number', (show_id,))
+    result = {}
+    for season, group in groupby(rows, key=lambda row: row[0]):
+        total = released = seen = 0
+        for _, episode, watched in group:
+            total += 1
+            if episode_is_available(manual, latest, *schedule, season, episode):
+                released += 1
+                seen += bool(watched)
+        result[season] = total, released, seen
+    return result
+
+
 def refresh_progress(db, show_id, *, mark_notification_read=False):
     meta = metadata_for(db, show_id)
     if meta is None:

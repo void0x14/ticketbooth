@@ -227,6 +227,11 @@ def export_library(directory: Path, target: Path) -> None:
         for episode in _rows(db, "SELECT * FROM episodes ORDER BY number"):
             key = str(episode["show_id"]), episode["season_number"]
             seasons[key]["episodes"].append(episode)
+        # Keep row keys unchanged for existing readers. Do not migrate on export.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='episode_air_dates'").fetchone():
+            dates = dict(db.execute('SELECT episode_id, air_date FROM episode_air_dates'))
+            if dates:
+                data['episode_air_dates'] = dates
         if library_schema.has_manual_episode_ids(db) and data['manual_ids']['series']:
             groups = data['manual_episode_ids'] = {uid: {} for uid in data['manual_ids']['series'].values()}
             for parent, identifier, uid in db.execute('SELECT series_uid, local_id, uid FROM manual_episode_ids'):
@@ -332,13 +337,16 @@ def read_manifest(archive: ZipFile, *, max_bytes: int | None = None):
     return data, version
 
 
-def import_library(directory: Path, source: Path, prefix: str) -> None:
+def import_library(directory: Path, source: Path, prefix: str, *, sync=None) -> None:
     """Merge supported ZIPs in one transaction; unrelated titles stay intact."""
     directory = directory.resolve()
     if not directory.exists() and (directory.parent / "data.db").exists():
         raise ValueError("Open Ticket Booth to migrate the legacy library before importing")
     with ZipFile(source) as archive, ExitStack() as rollback:
         data, version = read_manifest(archive)
+        dates = data.get('episode_air_dates', {})
+        if not isinstance(dates, dict):
+            raise ValueError('Invalid episode air dates')
         identities = read_manual_ids(data)
         groups = read_manual_episode_ids(data, identities)
         manual_shows = {show['id'] for show in data['series']
@@ -349,10 +357,18 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
             db.execute('PRAGMA foreign_keys = ON')
             db.execute('BEGIN IMMEDIATE')
             for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
-                              library_schema.SEASONS, library_schema.EPISODES):
+                              library_schema.SEASONS, library_schema.EPISODES, library_schema.EPISODE_AIR_DATES):
                 db.execute(statement)
             library_schema.prepare_library(db)
+            library_schema.prepare_series_indexes(db)
             _check_destination_identities(db, identities, groups)
+            if sync is not None:
+                # A sync applies the approved edits and inserts new titles in
+                # this same transaction. Never replace an existing title.
+                sync.apply(db)
+                for table in ('movies', 'series'):
+                    data[table] = [row for row in data[table]
+                                   if (table, row['id']) in sync.additions]
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}
             assigned = {t: set() for t in _TABLES}
@@ -382,7 +398,8 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                     # ON DELETE CASCADE removes only the replaced show's children.
                     if uid is None and (identifier.startswith('M-') or row['manual']):
                         uid = library_schema.manual_uid(db, table, row['id'])
-                    db.execute(f'DELETE FROM {table} WHERE id = ?', (row['id'],))
+                    if sync is None:
+                        db.execute(f'DELETE FROM {table} WHERE id = ?', (row['id'],))
 
                 for field in _IMAGES[table]:
                     row[field] = _restore_image(archive, directory, table, row, field,
@@ -392,9 +409,16 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                            [row[key] for key in allowed])
                 if uid is not None:
                     library_schema.restore_manual_uid(db, table, row['id'], uid)
+                if table == 'episodes' and not manual_child and identifier.isdecimal():
+                    air_date = library_schema.episode_air_date(dates.get(identifier))
+                    if air_date is not None:
+                        db.execute('INSERT INTO episode_air_dates (episode_id, air_date) VALUES (?, ?)',
+                                   (row['id'], air_date.isoformat()))
                 if table == 'episodes' and manual_child and groups:
                     parent = identities['series'][source_id]
                     library_schema.restore_episode_uid(db, row['id'], parent, groups[parent][identifier])
             if assigned['series']:
                 normalize_progress(db, assigned['series'])
+            if sync is not None:
+                sync.validate_result(db)
         rollback.pop_all()
