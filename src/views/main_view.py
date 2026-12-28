@@ -15,6 +15,7 @@ from ..background_queue import (ActivityType, BackgroundActivity,
                                 BackgroundQueue)
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
+from ..pages.details_page import DetailsView
 from ..providers.local_provider import LocalProvider as local
 from ..providers.tmdb_provider import TMDBProvider as tmdb
 from ..views.content_grid_view import ContentGridView
@@ -38,6 +39,8 @@ class MainView(Adw.Bin):
 
     __gtype_name__ = 'MainView'
 
+    _navigation_view = Gtk.Template.Child()
+    _library_page = Gtk.Template.Child()
     _tab_stack = Gtk.Template.Child()
     _show_search_btn = Gtk.Template.Child()
     _menu_btn = Gtk.Template.Child()
@@ -55,7 +58,7 @@ class MainView(Adw.Bin):
 
         # Movies Tab (Navigation Controller)
         self.movies_nav = Adw.NavigationView()
-        self.movies_dash = ContentGridView(movie_view=True, dashboard_mode=True)
+        self.movies_dash = self._new_grid(movie_view=True, dashboard_mode=True)
         self.movies_dash.connect('show-all', self._on_show_all_movies)
         # Wrap in NavigationPage (required by Adw.NavigationView API)
         movies_page = Adw.NavigationPage(child=self.movies_dash, title=C_('Category', 'Movies'))
@@ -69,7 +72,7 @@ class MainView(Adw.Bin):
 
         # Series Tab (Navigation Controller)
         self.series_nav = Adw.NavigationView()
-        self.series_dash = ContentGridView(movie_view=False, dashboard_mode=True)
+        self.series_dash = self._new_grid(movie_view=False, dashboard_mode=True)
         self.series_dash.connect('show-all', self._on_show_all_series)
         # Wrap in NavigationPage (required by Adw.NavigationView API)
         series_page = Adw.NavigationPage(child=self.series_dash, title=C_('Category', 'TV Series'))
@@ -98,6 +101,24 @@ class MainView(Adw.Bin):
 
         # Theme switcher (Adapted from https://gitlab.gnome.org/tijder/blueprintgtk/)
         self._menu_btn.get_popover().add_child(ThemeSwitcher(), 'themeswitcher')
+
+    def _new_grid(self, *, movie_view: bool, dashboard_mode: bool) -> ContentGridView:
+        grid = ContentGridView(movie_view=movie_view, dashboard_mode=dashboard_mode)
+        grid.connect('show-details', self._on_show_details)
+        if not dashboard_mode:
+            # The full list and its cached dashboard show the same records.
+            dashboard = self.movies_dash if movie_view else self.series_dash
+            grid.connect('refresh-requested', lambda _grid: dashboard.refresh_view())
+        return grid
+
+    def _on_show_details(self, grid: ContentGridView, content: MovieModel | SeriesModel) -> None:
+        # A poster click and grid activation can arrive during the same transition.
+        if self._navigation_view.get_visible_page() is not self._library_page:
+            return
+
+        shared.schema.set_boolean('search-enabled', False)
+        # DetailsView owns its header and is already an Adw.NavigationPage.
+        self._navigation_view.push(DetailsView(content, grid))
 
     def _check_needs_refresh(self, pspec: GObject.ParamSpec, user_data: object | None) -> None:
         """
@@ -129,14 +150,14 @@ class MainView(Adw.Bin):
 
     def _on_show_all_movies(self, view, data=None):
         """Transition to Full Movie List."""
-        full_view = ContentGridView(movie_view=True, dashboard_mode=False)
+        full_view = self._new_grid(movie_view=True, dashboard_mode=False)
         # Wrap in NavigationPage for proper back button support
         full_page = Adw.NavigationPage(child=full_view, title=_("All Movies"))
         self.movies_nav.push(full_page)
 
     def _on_show_all_series(self, view, data=None):
         """Transition to Full Series List."""
-        full_view = ContentGridView(movie_view=False, dashboard_mode=False)
+        full_view = self._new_grid(movie_view=False, dashboard_mode=False)
         # Wrap in NavigationPage for proper back button support
         full_page = Adw.NavigationPage(child=full_view, title=_("All TV Series"))
         self.series_nav.push(full_page)

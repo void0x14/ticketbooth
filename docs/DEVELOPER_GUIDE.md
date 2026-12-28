@@ -16,7 +16,7 @@
 
 ## Architecture Overview
 
-Ticketbooth uses **GTK4** and **Libadwaita 1.6** for its UI layer with **SQLite** for persistence.
+Ticketbooth uses **GTK4** and **Libadwaita 1.7+** for its UI layer with **SQLite** for persistence.
 
 ### Key Components
 
@@ -120,6 +120,13 @@ page = Adw.NavigationPage(child=content_grid_view, title="Movies")
 nav_view.push(page)
 ```
 
+### Opening details
+
+Dashboard and full grids emit `show-details` for both poster clicks and grid
+activation. `MainView` pushes `DetailsView` directly on its outer navigation
+view. The details page is already an `Adw.NavigationPage` with its own header.
+The tab-local stacks stay unchanged, so Back restores the same grid.
+
 ### Signal Flow for "Show All"
 
 ```
@@ -180,16 +187,11 @@ def _add_models_chunk(self):
     return self._load_index < len(self._pending_models)
 ```
 
-### 2. Debounce Clicks
+### 2. Prevent duplicate navigation
 
-Prevent double-navigation from rapid clicks.
-
-```python
-current_time = GLib.get_monotonic_time()
-if (current_time - self._last_click_time) < 1_000_000:  # 1 second
-    return
-self._last_click_time = current_time
-```
+Only open details while the library is the visible page of the outer
+navigation view. Checking page identity prevents a second activation from
+pushing a duplicate without delaying the next intentional click after Back.
 
 ### 3. Cancel Pending Loads
 

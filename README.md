@@ -42,8 +42,7 @@ This project is not just a fork; it is a **Declaration of Sovereignty**. We are 
   - *Goal:* A bulletproof, "Black Box" codebase with zero external supply-chain risks.
 - [ ] **Surgical Logic:** Rewriting the network and image processing stack for maximum speed, security, and control.
 - [ ] **UI/Logic Decoupling:** Separating the interface from the brain, paving the way for "Headless" and "Neural" modes.
-- [ ] **Navigation Architecture Repair:** Investigating and resolving the "Double Header Bar" anomaly.
-  - *Status:* Researching rational, low-coupling solutions (Signals vs. Traversal) to ensure architectural purity.
+- [x] **Details navigation:** Movie and TV details open above the library with one header bar. Back restores the originating tab and grid.
 
 ### 🔗 Phase 2: The Network
 *Establishing the backbone of a universal media system.*
@@ -70,12 +69,6 @@ This project is not just a fork; it is a **Declaration of Sovereignty**. We are 
 
 ---
 *Note: This roadmap is a living document. The "Empire" is built one commit at a time.*
-
-## � Known Issues & Active Investigations
-*Transparency regarding current codebase status.*
-
-*   **Double Header Bar in Details View:** Users may observe two header bars when constructing the navigation stack for show details.
-    *   *Action:* We are currently analyzing the widget hierarchy to implement a permanent architectural fix (refactoring towards signal-driven navigation).
 
 ## Core Features
 

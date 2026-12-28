@@ -21,10 +21,8 @@ from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 import src.providers.local_provider as local
 
-from .. import shared  # type: ignore
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
-from ..pages.details_page import DetailsView
 from ..widgets.poster_button import PosterButton
 
 
@@ -53,7 +51,9 @@ class ContentGridView(Adw.Bin):
     __gtype_name__ = 'ContentGridView'
 
     __gsignals__ = {
-        'show-all': (GObject.SignalFlags.RUN_FIRST, None, (object,))
+        'show-all': (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+        'show-details': (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+        'refresh-requested': (GObject.SignalFlags.RUN_FIRST, None, ()),
     }
 
     def __init__(self, movie_view: bool, dashboard_mode: bool = False):
@@ -65,10 +65,10 @@ class ContentGridView(Adw.Bin):
         
         # State
         self._content_loaded = False
-        self._pending_raw = []
+        self._load_generation = 0
+        self._pending_models = []
         self._load_index = 0
         self._load_source_id = None  # Track async load task for cancellation
-        self._last_click_time = 0  # FIX: Timestamp for debounce
         
         # ══════════════════════════════════════════════════════════════
         # UI SETUP
@@ -214,28 +214,16 @@ class ContentGridView(Adw.Bin):
     # ══════════════════════════════════════════════════════════════════════
 
     def _on_map(self, widget: Gtk.Widget) -> None:
-        """Called when view becomes visible. Start loading if needed."""
         if not self._content_loaded:
-            self._content_loaded = True
-            # Call directly to reduce initial delay (was idle_add)
             self._start_loading()
 
-    def _start_loading(self) -> bool:
-        """Spawn thread to fetch raw data (prevents main thread freeze)."""
-        logging.info(f"[ContentGridView] Starting async load for {'movies' if self.movie_view else 'series'}")
-        
-        # Disable refresh while loading
-        if self._load_source_id:
-             GLib.source_remove(self._load_source_id)
-        
-        # Start background thread
-        thread = threading.Thread(target=self._fetch_data_thread)
-        thread.daemon = True
-        thread.start()
-        
-        return False  # Stop idle_add if called from there
+    def _start_loading(self) -> None:
+        """Only one load per generation, even when the grid is remapped."""
+        self._content_loaded = True
+        threading.Thread(target=self._fetch_data_thread,
+                         args=(self._load_generation,), daemon=True).start()
 
-    def _fetch_data_thread(self):
+    def _fetch_data_thread(self, generation: int) -> None:
         """Executed in background thread: Fetch raw data AND create models."""
         try:
             total_count = 0
@@ -257,25 +245,26 @@ class ContentGridView(Adw.Bin):
                 models = [SeriesModel(t=item) for item in data]
             
             # Models ready, send to chunked loader
-            GLib.idle_add(self._on_models_ready, models, total_count)
+            GLib.idle_add(self._on_models_ready, generation, models, total_count)
             
         except Exception as e:
             logging.error(f"[ContentGridView] Thread error: {e}")
-            GLib.idle_add(self._on_models_ready, [], 0)
+            GLib.idle_add(self._on_models_ready, generation, [], 0)
 
-    def _on_models_ready(self, models: list, total_count: int = 0) -> bool:
-        """Executed on main thread: Start adding models in chunks."""
+    def _on_models_ready(self, generation: int, models: list, total_count: int) -> bool:
+        # An earlier database read can finish after the grid was invalidated.
+        if generation != self._load_generation:
+            return False
+
+        if self.dashboard_mode:
+            self.show_all_btn.set_label(_("Show All ({})").format(total_count))
+
         if not models:
             self._stack.set_visible_child_name('empty')
             return False
-            
+
         self._pending_models = models
         self._load_index = 0
-        
-        # Update Dashboard Button with Count
-        if self.dashboard_mode and hasattr(self, 'show_all_btn'):
-            label = _("Show All ({})").format(total_count)
-            self.show_all_btn.set_label(label)
 
         # Start chunked insertion
         # Interval: 8ms (approx 120fps attempts, will settle to max GUI speed)
@@ -317,51 +306,14 @@ class ContentGridView(Adw.Bin):
     # ══════════════════════════════════════════════════════════════════════
 
     def _on_item_activated(self, grid_view: Gtk.GridView, position: int) -> None:
-        """Handle item click - open details view."""
+        """Route keyboard activation through the same signal as poster clicks."""
         model = self._store.get_item(position)
-        if model:
-            logging.debug(f"[ContentGridView] Item activated: {model.title}")
-            shared.schema.set_boolean('search-enabled', False)
-            
-            # DetailsView expects (content, content_view) - same as content_view.py:347
-            page = DetailsView(model, self)
-            page.connect('deleted', lambda *args: self.refresh_view())
-            
-            # Push to NavigationView (wrap in NavigationPage)
-            nav_view = self.get_ancestor(Adw.NavigationView)
-            if nav_view:
-                nav_page = Adw.NavigationPage(child=page, title=model.title)
-                nav_view.push(nav_page)
+        if model is not None:
+            self.emit('show-details', model)
 
     def _on_child_clicked(self, widget: Gtk.Widget, content: object) -> None:
-        """
-        Handle click from PosterButton's 'clicked' signal.
-        
-        This method is called when PosterButton is clicked. We use this
-        instead of GridView's native 'activate' signal because
-        the GtkButton inside PosterButton was swallowing the click event.
-        """
-        if content:
-            # DEBOUNCE: Prevent double-clicks and rapid consecutive clicks
-            # 1 second (1,000,000 microseconds) wait period
-            current_time = GLib.get_monotonic_time()
-            if (current_time - self._last_click_time) < 1000000:
-                logging.debug("[ContentGridView] Click ignored (debounce)")
-                return
-            self._last_click_time = current_time
-
-            logging.debug(f"[ContentGridView] Child clicked: {content.title}")
-            shared.schema.set_boolean('search-enabled', False)
-            
-            # DetailsView expects (content, content_view) - same as content_view.py:347
-            page = DetailsView(content, self)
-            page.connect('deleted', lambda *args: self.refresh_view())
-            
-            # Push to NavigationView (wrap in NavigationPage)
-            nav_view = self.get_ancestor(Adw.NavigationView)
-            if nav_view:
-                nav_page = Adw.NavigationPage(child=page, title=content.title)
-                nav_view.push(nav_page)
+        if content is not None:
+            self.emit('show-details', content)
 
     def refresh_view(self, show_loading: bool = True) -> None:
         """Refresh content by reloading from database.
@@ -369,18 +321,18 @@ class ContentGridView(Adw.Bin):
         Args:
             show_loading: If False, don't show loading overlay (for silent updates)
         """
-        # RACE CONDITION FIX: Cancel any pending load task BEFORE clearing store
-        # Otherwise _load_next_chunk may try to splice at invalid indices
+        self._load_generation += 1
         if self._load_source_id:
             GLib.source_remove(self._load_source_id)
             self._load_source_id = None
-        
+
+        self._pending_models = []
         self._store.remove_all()
         self._content_loaded = False
-        
-        # SILENT REFRESH: Don't show overlay, load in background
-        # This prevents "Loading content..." from appearing during show add
         if show_loading:
             self._stack.set_visible_child_name('loading')
-        
-        GLib.idle_add(self._start_loading)
+
+        # Hidden grids reload on their next map, not once now and again on Back.
+        if self.get_mapped():
+            self._start_loading()
+        self.emit('refresh-requested')

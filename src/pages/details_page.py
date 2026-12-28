@@ -820,6 +820,11 @@ class DetailsView(Adw.NavigationPage):
         self._view_stack.set_visible_child_name('filled')
         activity.end()
 
+    def do_deleted(self) -> None:
+        # Edited and updated pages replace the original; keep the refresh on
+        # every DetailsView, not only on the first page opened by the grid.
+        self.content_view.refresh_view()
+
     @Gtk.Template.Callback('_on_delete_btn_clicked')
     def _on_delete_btn_clicked(self, user_data: object | None) -> None:
         """
@@ -866,33 +871,19 @@ class DetailsView(Adw.NavigationPage):
             logging.debug('Delete dialog: cancel, aborting')
             return
 
+        # Popping can unrealize the page immediately and clear self.content.
+        # The worker needs only the record ID, never the discarded widget.
+        delete = local.delete_movie if isinstance(self.content, MovieModel) else local.delete_series
+        content_id = self.content.id
+        title = self.content.title
         self.get_ancestor(Adw.NavigationView).pop()
-        # type: ignore
-        logging.debug(f'Delete dialog: confim, delete {self.content.title}')
         BackgroundQueue.add(
             activity=BackgroundActivity(
                 activity_type=ActivityType.REMOVE,
                 # TRANSLATORS: {title} is the content's title
-                title=_('Delete {title}').format(
-                    title=self.content.title),  # type: ignore
-                task_function=self._delete),
+                title=_('Delete {title}').format(title=title),
+                task_function=lambda _activity: delete(content_id) is not None),
             on_done=self._on_delete_done)
-
-    def _delete(self, activity: BackgroundActivity) -> None:
-        """
-        Deletes the content from the db.
-
-        Args:
-            activity (BackgroundActivity): the calling activity
-
-        Returns:
-            None
-        """
-
-        if type(self.content) is MovieModel:
-            local.delete_movie(self.content.id)
-        else:
-            local.delete_series(self.content.id)  # type: ignore
 
     def _on_delete_done(self,
                         source: GObject.Object,

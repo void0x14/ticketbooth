@@ -346,7 +346,6 @@ class ContentView(Adw.Bin):
         logging.info(
             f'Clicked on [{"movie" if self.movie_view else "TV series"}] {content.title}')
         page = DetailsView(content, self)
-        page.connect('deleted', lambda *args: self.refresh_view())
         
         # Preserve the scroll position
         vadjustment = self._scrolled_window.get_vadjustment()
