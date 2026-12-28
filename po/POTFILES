@@ -9,6 +9,7 @@ src/window.py
 
 src/dialogs/add_manual_dialog.py
 src/dialogs/add_tmdb_dialog.py
+src/dialogs/watchlist_dialog.py
 src/dialogs/edit_season_dialog.py
 
 src/pages/details_page.py

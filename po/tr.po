@@ -1356,3 +1356,159 @@ msgstr "Bu sezon kaydedilmemiş üst veriler içerir."
 #, fuzzy
 #~ msgid "series"
 #~ msgstr "Diziler"
+
+#: src/ui/views/main_view.blp
+msgid "Sync TMDB _Watchlist…"
+msgstr "TMDB İzleme _Listesini Eşitle…"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Sync TMDB Watchlist"
+msgstr "TMDB İzleme Listesini Eşitle"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Connect in your browser to compare your TMDB watchlist with this library."
+msgstr "TMDB izleme listenizi kitaplığınızla karşılaştırmak için tarayıcıda hesabınıza bağlanın."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Only titles you choose will be added. Nothing is deleted. Notes and watch history stay here."
+msgstr "Yalnızca seçtiğiniz film ve diziler eklenir. Hiçbir şey silinmez. Notlarınız ve izleme geçmişiniz burada kalır."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Closing this dialog ends the connection."
+msgstr "Bu pencereyi kapattığınızda bağlantı kesilir."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Connect to TMDB"
+msgstr "TMDB’ye Bağlan"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Could not compare watchlists. Check your connection, API key and browser approval."
+msgstr "Listeler karşılaştırılamadı. İnternet bağlantınızı, API anahtarınızı ve tarayıcıda erişim izni verdiğinizi kontrol edin."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Close"
+msgstr "Kapat"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Connecting to TMDB…"
+msgstr "TMDB’ye bağlanılıyor…"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Could not open your browser."
+msgstr "Tarayıcınız açılamadı."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Approve Ticket Booth on TMDB, then return here. No changes will be made yet."
+msgstr "TMDB’de Ticket Booth’a izin verip buraya dönün. Henüz bir değişiklik yapılmayacak."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "I Approved Access"
+msgstr "Erişime İzin Verdim"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Comparing both watchlists…"
+msgstr "İki liste karşılaştırılıyor…"
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "TMDB account: %s"
+msgstr "TMDB hesabı: %s"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "No missing titles to add."
+msgstr "Eklenecek film veya dizi yok."
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Add to Ticket Booth (%d)"
+msgstr "Ticket Booth’a ekle (%d)"
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Add to TMDB (%d)"
+msgstr "TMDB’ye ekle (%d)"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Previous"
+msgstr "Önceki"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Next"
+msgstr "Sonraki"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Select All"
+msgstr "Tümünü Seç"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Only missing titles are shown. Manual and watched titles are not sent to TMDB."
+msgstr "Yalnızca eksik olanlar gösterilir. Elle eklenenler ve izlenenler TMDB’ye gönderilmez."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Movie"
+msgstr "Film"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Clear Selection"
+msgstr "Seçimi Temizle"
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Add %d to TMDB"
+msgstr "TMDB’ye %d kayıt ekle"
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Add %d to Ticket Booth"
+msgstr "Ticket Booth’a %d kayıt ekle"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Checking for changes…"
+msgstr "Değişiklikler denetleniyor…"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Stop"
+msgstr "Durdur"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Stopping…"
+msgstr "Durduruluyor…"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "The lists changed. Review them again before adding titles."
+msgstr "Listeler değişti. Eklemeden önce yeniden karşılaştırın."
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Stopped. Confirmed additions: %d."
+msgstr "Durduruldu. Eklenen kayıt sayısı: %d."
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Confirmed additions: %(count)d. Could not confirm “%(title)s”."
+msgstr "Eklenen kayıt sayısı: %(count)d. “%(title)s” adlı kaydın eklendiği doğrulanamadı."
+
+#: src/dialogs/watchlist_dialog.py
+#, python-format
+msgid "Confirmed additions: %d."
+msgstr "Eklenen kayıt sayısı: %d."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Compare Again"
+msgstr "Yeniden Karşılaştır"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Check Your TMDB Account"
+msgstr "TMDB Hesabınızı Kontrol Edin"
+
+#: src/dialogs/watchlist_dialog.py
+msgid "The session was forgotten locally, but TMDB did not confirm sign-out. Revoke access in your TMDB settings."
+msgstr "Oturum bu cihazdan silindi ancak TMDB çıkışı doğrulamadı. TMDB ayarlarından erişim iznini kaldırın."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Set your TMDB API key in Preferences, then reconnect."
+msgstr "Tercihler’de TMDB API anahtarınızı girip yeniden bağlanın."
+
+#: src/dialogs/watchlist_dialog.py
+msgid "Series"
+msgstr "Dizi"

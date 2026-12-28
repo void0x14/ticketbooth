@@ -23,12 +23,17 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _fetch(url: str, limit: int, version: str) -> bytes:
-    """Make one bounded GET. Errors must not include query text or API keys."""
-    request = Request(url, headers={'User-Agent': f'TicketBooth/{version}'})
+def _fetch(url: str, limit: int, version: str, *, method='GET', body=None) -> bytes:
+    """One bounded request. Don't expose query parameters or secrets in errors."""
+    headers = {'User-Agent': f'TicketBooth/{version}'}
+    data = None
+    if body is not None:
+        headers['Content-Type'] = 'application/json'
+        data = json.dumps(body).encode('utf-8')
+    request = Request(url, data=data, headers=headers, method=method)
     try:
         with build_opener(_NoRedirect).open(request, timeout=10) as response:
-            if response.status != 200:
+            if response.status != 200 and not (method == 'POST' and response.status == 201):
                 raise ValueError
             data = response.read(limit + 1)
             length = response.getheader('Content-Length')
@@ -53,18 +58,21 @@ class TMDBClient:
     offline: bool
     version: str
 
-    def _get(self, endpoint: str, **params) -> dict | list:
+    def request(self, endpoint: str, *, method='GET', body=None, **params) -> dict | list:
         if self.offline:
             raise ConnectionError('Offline mode is enabled')
         if not self.api_key.strip():
             raise TMDBKeyError('Missing TMDB API key')
         query = urlencode(dict(params, api_key=self.api_key))
         raw = _fetch(f'https://api.themoviedb.org/3/{endpoint}?{query}',
-                     8 * 1024 * 1024, self.version)
+                     8 * 1024 * 1024, self.version, method=method, body=body)
         try:
-            data = json.loads(raw)
+            return json.loads(raw)
         except (ValueError, RecursionError):
             raise ConnectionError('Invalid TMDB JSON') from None
+
+    def _get(self, endpoint: str, **params) -> dict | list:
+        data = self.request(endpoint, **params)
         if endpoint == 'configuration/languages':
             if isinstance(data, list) and data and all(
                 isinstance(item, dict) and item.get('iso_639_1')

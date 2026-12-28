@@ -10,6 +10,7 @@ sources = [
   '__init__.py',
   'add_manual_dialog.py',
   'add_tmdb_dialog.py',
+  'watchlist_dialog.py',
   'edit_season_dialog.py',
 ]
 

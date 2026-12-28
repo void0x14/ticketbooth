@@ -5,6 +5,33 @@ then use **Import** on the receiving device. Transfer the closed ZIP through
 your own storage, not the live SQLite database. The ZIP contains notes and
 watch history in clear text. Ticket Booth does not send it to a service.
 
+## Sync your TMDB watchlist
+
+Choose **Main Menu → Sync TMDB Watchlist** while online. You need a working
+TMDB API key in Ticket Booth and a TMDB account. Sign in on the TMDB website
+in your browser, not in Ticket Booth. Return and choose **I Approved Access**
+to compare the lists. The displayed account is the one that approved access.
+
+* **Add to Ticket Booth** shows watchlist titles missing from your library.
+  Movies and series are matched separately by TMDB ID, not by name.
+* **Add to TMDB** shows unwatched TMDB titles missing from the account.
+  Only the selected movie or TV IDs and their type are sent for addition.
+  Manual entries, notes and episode progress are never uploaded.
+
+Choose a direction and check the additions you want. Nothing is selected by
+default. **Select All** includes every page in that direction. Switching
+directions clears the selection. Choose the button showing the destination
+and count to apply; **Compare Again** lets you review the other direction.
+
+Sync only adds titles. It never removes them, updates existing entries or
+copies watch history. Removing a title on one side may offer it again in the
+next comparison. Stopping leaves completed additions in place. If a request
+fails, compare again before retrying: TMDB may have accepted a change even
+when its response didn't arrive.
+
+The connection is kept in memory for this dialog only. Closing the dialog
+requests sign-out from TMDB. If interrupted, revoke access in TMDB's settings.
+
 ## Without a display
 
 The installed launcher uses the same transfer code as the app, without
