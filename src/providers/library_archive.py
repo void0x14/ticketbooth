@@ -15,6 +15,7 @@ from . import library_schema
 
 
 _TABLES = ('movies', 'series', 'seasons', 'episodes')
+LIBRARY_ID = re.compile(r'(?:M-)?(?:0|[1-9][0-9]{0,17})')
 _IMAGES = {
     'movies': ('poster_path', 'backdrop_path'),
     'series': ('poster_path', 'backdrop_path'),
@@ -70,7 +71,7 @@ def _unique_object(items):
     return obj
 
 
-def _manual_ids(data):
+def read_manual_ids(data):
     """A v2 identity map is optional, but if supplied it must be unambiguous."""
     if 'manual_ids' not in data:
         return {}
@@ -150,7 +151,7 @@ def export_library(directory: Path, target: Path) -> None:
             data['manual_ids'] = {'movies': {}, 'series': {}}
             for kind, identifier, uid in db.execute('SELECT kind, local_id, uid FROM manual_ids'):
                 data['manual_ids'][kind][identifier] = uid
-            _manual_ids(data)
+            read_manual_ids(data)
         shows = {show["id"]: show for show in data["series"]}
         for show in shows.values():
             show["seasons"] = []
@@ -241,20 +242,36 @@ def _restore_image(archive, directory, table, row, field, version, prefix, rollb
     return f'file://{target}'
 
 
+def read_manifest(archive: ZipFile, *, max_bytes: int | None = None):
+    """Read the shared transfer format without extracting images or opening a database."""
+    # Both Ticket Booth formats store the manifest and artwork uncompressed.
+    if any(entry.compress_type != ZIP_STORED for entry in archive.infolist()):
+        raise ValueError("Unsupported library compression")
+    if max_bytes is None:
+        contents = archive.read('data.json')
+    else:
+        entry = archive.getinfo('data.json')
+        if entry.file_size > max_bytes:
+            raise ValueError('Library manifest exceeds comparison size limit')
+        with archive.open(entry) as stream:
+            contents = stream.read(max_bytes + 1)
+        if len(contents) > max_bytes:
+            raise ValueError('Library manifest exceeds comparison size limit')
+    data = json.loads(contents, object_pairs_hook=_unique_object)
+    version = data.get('version', 1)
+    if version not in (1, 2) or not all(isinstance(data[t], list) for t in ('movies', 'series')):
+        raise ValueError('Unsupported library format')
+    return data, version
+
+
 def import_library(directory: Path, source: Path, prefix: str) -> None:
     """Merge supported ZIPs in one transaction; unrelated titles stay intact."""
     directory = directory.resolve()
     if not directory.exists() and (directory.parent / "data.db").exists():
         raise ValueError("Open Ticket Booth to migrate the legacy library before importing")
     with ZipFile(source) as archive, ExitStack() as rollback:
-        # Both Ticket Booth formats store the manifest and artwork uncompressed.
-        if any(entry.compress_type != ZIP_STORED for entry in archive.infolist()):
-            raise ValueError("Unsupported library compression")
-        data = json.loads(archive.read('data.json'), object_pairs_hook=_unique_object)
-        version = data.get('version', 1)
-        if version not in (1, 2) or not all(isinstance(data[t], list) for t in ('movies', 'series')):
-            raise ValueError('Unsupported library format')
-        identities = _manual_ids(data)
+        data, version = read_manifest(archive)
+        identities = read_manual_ids(data)
 
         directory.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(directory / "data.db")) as db, db:
@@ -270,7 +287,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
             for table, row, source_id in _records(data):
                 # Only the installed schema may define SQL identifiers.
                 identifier = row['id']
-                if not re.fullmatch(r'(?:M-)?(?:0|[1-9][0-9]{0,17})', identifier) or identifier in seen[table]:
+                if not LIBRARY_ID.fullmatch(identifier) or identifier in seen[table]:
                     raise ValueError(f'Invalid or duplicate ID in {table}')
                 seen[table].add(identifier)
                 allowed = columns[table]

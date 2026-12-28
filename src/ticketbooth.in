@@ -39,7 +39,7 @@ gettext.install('ticketbooth', localedir)
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else None
     transfer_commands = ('--export-library', '--import-library')
-    query_commands = ('--list-library', '--search-library', '--inspect-library')
+    query_commands = ('--list-library', '--search-library', '--inspect-library', '--compare-library')
     if command in transfer_commands + query_commands:
         from pathlib import Path
 

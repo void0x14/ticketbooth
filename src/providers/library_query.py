@@ -92,9 +92,18 @@ def run_query(directory: Path, command: str, args: list[str]) -> int:
     elif command == '--inspect-library':
         parser.add_argument('kind', choices=_TABLES)
         parser.add_argument('id', help='ID from the library list or search')
+    elif command == '--compare-library':
+        parser.description = 'Compare notes and movie watch state in three ZIPs without importing.'
+        parser.add_argument('base', type=Path, help='last shared export')
+        parser.add_argument('local', type=Path, help='local export')
+        parser.add_argument('incoming', type=Path, help='export from the other device')
     options = parser.parse_args(args)
     try:
-        if command == '--inspect-library':
+        if command == '--compare-library':
+            from .library_compare import compare_libraries
+
+            result = compare_libraries(options.base, options.local, options.incoming)
+        elif command == '--inspect-library':
             result = inspect_library(directory, options.kind, options.id)
         else:
             result = list_library(directory, getattr(options, 'query', None))

@@ -52,6 +52,45 @@ No matches give an empty array. A missing library or title reports an error
 on standard error and exits nonzero. The JSON does not include artwork
 paths, logs, or credentials. Inspect can include private notes.
 
+## Compare edits before importing
+
+Keep a copy of the last ZIP shared by both devices. Export each device
+again, then compare all three files in this order:
+
+    ticketbooth --compare-library base.zip local.zip incoming.zip
+
+This reads the ZIP manifests only. It never opens a live library, extracts
+pictures, rewrites a ZIP or applies changes. It cannot verify that you picked
+the right common base. **Import still replaces matching titles**, so preserve
+local edits separately before importing.
+
+For example, if you edited a note here and marked the movie watched on the
+other device, the movie's `fields` will be
+`{"notes":"local","watched":"incoming"}`. If you wrote different notes,
+`notes` will instead be `"conflict"`: neither version is chosen. Identical
+edits on both sides give `"both"`. Unchanged fields and titles are omitted.
+
+The JSON report contains:
+
+- `compared`: number of titles matched across all three archives by kind
+  and either `manual_uid` or `tmdb_id`. The `ids` map gives each archive's
+  local number, which can differ across devices.
+- `changes`: decisions for movie and series notes and movie watch state
+  only. No note text is printed. Null and empty notes are distinct. Series
+  progress, episodes, artwork and other metadata are not compared.
+- `conflicts`: number of fields where both sides changed the base differently.
+- `unresolved`: records without a portable identity (`unknown_identity`,
+  once per archive) or absent from at least one archive (`missing_record`).
+  A missing record is **not** a deletion. Older manual records are never
+  matched by name or local number.
+
+Status 0 means the report was produced, even if it contains conflicts or
+unresolved records. This is not a check that an entire archive can be
+imported. A missing or unreadable manifest returns a nonzero status. The
+comparison reads up to 16 MiB of manifest data and 10,000 titles per ZIP;
+larger manifests or title counts fail instead of returning a partial report.
+These limits do not apply to normal import or export.
+
 ## Merge and archive format
 
 - Import merges titles rather than mirroring deletions. For matching titles,
