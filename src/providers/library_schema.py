@@ -3,6 +3,8 @@
 # Maintenance & Enhancements Copyright (C) 2026 void0x14
 """Shared SQLite schema for desktop setup and offline library restore."""
 
+from datetime import date
+
 MOVIES = """
 CREATE TABLE IF NOT EXISTS movies (
     activate_notification BOOLEAN,
@@ -93,12 +95,31 @@ CREATE TABLE IF NOT EXISTS episodes (
 );
 """
 
+# Preserve the nine-column episode layout used by older clients and ZIPs.
+EPISODE_AIR_DATES = """
+CREATE TABLE IF NOT EXISTS episode_air_dates (
+    episode_id TEXT PRIMARY KEY NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    air_date TEXT NOT NULL
+);
+"""
+
 LANGUAGES = """
 CREATE TABLE IF NOT EXISTS languages (
     iso_639_1 TEXT PRIMARY KEY,
     name TEXT NOT NULL
 );
 """
+
+
+def episode_air_date(value) -> date | None:
+    """TMDB supplies calendar dates, not timestamps. Missing dates are unknown."""
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == value else None
 
 
 # Additive desktop migrations. An old database can arrive independently of
@@ -149,6 +170,13 @@ def prepare_library(db):
         if not db.in_transaction:
             db.execute('BEGIN IMMEDIATE')
         prepare_manual_ids(db)
+
+
+def prepare_series_indexes(db):
+    """Support ordered child lookups and cascades on new and existing libraries."""
+    db.execute('CREATE INDEX IF NOT EXISTS seasons_by_show ON seasons(show_id, number)')
+    db.execute('CREATE INDEX IF NOT EXISTS episodes_by_season '
+               'ON episodes(show_id, season_number, number)')
 
 
 def format_manual_id(number):

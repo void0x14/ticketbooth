@@ -30,6 +30,41 @@ The local writer lock cannot coordinate separate devices. Keep conflict
 copies outside the live folder until you have compared backups. A missing
 library, different database identity or extra file in the library root
 blocks opening instead of silently creating a replacement.
+
+## Import from SeriesGuide
+
+Export **Movies** and **Shows** in SeriesGuide. In Ticket Booth choose
+**Import from SeriesGuide…** from the main menu, select one JSON file and
+confirm. Repeat for the other file. The regular **Import** action is still
+for Ticket Booth ZIPs. With the app closed, the same importer works without
+a display:
+
+    ticketbooth --import-seriesguide /path/to/seriesguide-movies.json
+    ticketbooth --import-seriesguide /path/to/seriesguide-shows.json
+
+Both paths import into the active library, not necessarily the default folder.
+A folder choice takes effect in the desktop app after restart. Both paths
+report how many movies, shows and episodes were added, watch
+marks and notes merged, and titles skipped. Back up first. Each file is a
+separate transaction. Only local regular JSON files up to 32 MiB are accepted.
+Conflicting identities, duplicate records or malformed input cancel that file,
+not a previous import.
+
+- All movies in the export enter the library. Collection and watchlist
+  membership are not separate lists in Ticket Booth. Only a watched flag
+  counts as watched; a skipped episode is not watched.
+- Matching TMDB IDs add progress without unwatching anything. Local metadata
+  and nonempty notes win. Shows can gain new seasons and episodes. A movie
+  and a show with the same numeric ID remain separate.
+- Use full [SeriesGuide exports](https://github.com/UweTrottmann/SeriesGuide/blob/dev/docs/backup-json-schema.md),
+  not Lists or minimal import templates. Ticket Booth does not guess by title
+  or convert TVDB or IMDb numbers to TMDB IDs. A legacy title, including a
+  show with unmapped children, is skipped as a unit rather than importing
+  incomplete watch progress.
+- The importer makes no network requests. New titles use placeholder artwork
+  until you refresh their metadata. Ratings, play counts, custom lists and
+  notification settings are not transferred.
+
 ## Import movies from Griffith
 
 In Griffith, choose **File → Export → CSV** or **XML** (the full list
@@ -207,6 +242,18 @@ are never copied or changed.
 - The importer also accepts the earlier unversioned format. Missing pictures
   omitted by that exporter use placeholders. A damaged version 2 picture
   aborts the database merge; an incomplete export does not replace a backup.
+
+### Episode air dates
+
+Expand a season to see when each episode aired or is due. **Today** refers
+to the local calendar date, not a confirmed broadcast time or streaming
+availability. The date does not change watch progress. Older libraries,
+manual episodes and episodes without a valid date show **Air date unknown**.
+Refresh an existing TMDB series to fetch dates with its season details.
+
+Version 2 ZIPs may carry an optional top-level `episode_air_dates` map of
+TMDB episode IDs to `YYYY-MM-DD` dates. Older readers ignore this map and
+drop it on re-export. Episode rows themselves are unchanged.
 
 ### Compatibility of manual titles
 

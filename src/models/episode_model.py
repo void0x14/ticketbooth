@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from gi.repository import GObject
 
 from ..providers import images
+from ..providers.library_schema import episode_air_date
 
 
 @dataclass(frozen=True, eq=False)
@@ -30,6 +31,7 @@ class EpisodeModel(GObject.GObject):
 
     Properties:
         id (str): episode id
+        air_date (date | None): scheduled or past broadcast date, independent of watch state
         number (int): episode number in its season
         overview (str): episode overview
         runtime (int): episode runtime in minutes
@@ -62,6 +64,7 @@ class EpisodeModel(GObject.GObject):
         super().__init__()
 
         if d is not None:
+            self.air_date = episode_air_date(d.get('air_date'))
             self.id = d['id']
             self.number = d['episode_number']
             self.overview = re.sub(r'\s{2}', ' ', d['overview'])
@@ -72,6 +75,8 @@ class EpisodeModel(GObject.GObject):
             self.title = d['name']
             self.watched = False
         else:
+            # Manual drafts still use the original nine fields.
+            self.air_date = episode_air_date(t[9]) if len(t) > 9 else None
             self.id = t[0]  # type: ignore
             self.number = t[1]  # type: ignore
             self.overview = t[2]  # type: ignore
