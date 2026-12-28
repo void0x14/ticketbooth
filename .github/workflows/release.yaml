@@ -1,9 +1,11 @@
-name: Release Build
+name: Release Build v2.2.0
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [release/v2.2.0]
+    paths: ['.github/workflows/release.yaml']
+
+concurrency: ticketbooth-v2.2.0
 
 jobs:
   build:
@@ -13,19 +15,20 @@ jobs:
       options: --privileged
     steps:
       - uses: actions/checkout@v4
-      
+        with:
+          ref: b4ee94a71981cbf6cae56d86577b6d31d3a22846
+          persist-credentials: false
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: ticketbooth.flatpak
+          bundle: ticketbooth-devel-x86_64.flatpak
           manifest-path: io.github.void0x14.Ticketbooth.Devel.json
-          cache-key: flatpak-builder-${{ github.sha }}
-          
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+          cache-key: flatpak-builder-b4ee94a71981cbf6cae56d86577b6d31d3a22846
+      - uses: actions/upload-artifact@v4
         with:
           name: flatpak-bundle
-          path: ticketbooth.flatpak
+          path: ticketbooth-devel-x86_64.flatpak
+          if-no-files-found: error
 
   publish:
     needs: build
@@ -33,26 +36,34 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download Artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: flatpak-bundle
-          
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
-          files: ticketbooth.flatpak
-          name: TicketBooth Enhanced ${{ github.ref_name }}
-          body: |
-            This is an unofficial enhanced build by void0x14.
-            
-            ### Key Changes:
-            - **Widget Recycling:** Implemented for improved UI performance.
-            - **Logging Fixes:** Resolved logging namespace conflicts.
-            - **Codebase Modernization:** General updates and stability improvements.
-            
-            *Instability is expected as this is a custom build.*
+          tag_name: v2.2.0
+          target_commitish: b4ee94a71981cbf6cae56d86577b6d31d3a22846
+          name: 2.2.0
+          files: ticketbooth-devel-x86_64.flatpak
+          fail_on_unmatched_files: true
+          make_latest: true
           draft: false
           prerelease: false
+          body: |
+            ## Library
+            - Choose a separate library folder without changing the default library (#6).
+            - Import SeriesGuide and Trakt history. Unreleased episodes are skipped during Trakt import (#8, #12).
+            - Sync with Nextcloud while keeping each library's sync history separate (#13).
+
+            ## Watching
+            - Keep ongoing series distinct from completed series and show episode air dates (#4, #7).
+            - Mark released episodes by season without opening every episode row (#10).
+            - Restore the movie watched toggle and keep its state across restarts (#15).
+
+            ## Fixes
+            - Keep unavailable TMDB entries, notes, and watch history while refreshing the rest of the library (#3).
+            - Keep manual-entry forms open when a write fails, so you can retry without retyping (#11).
+
+            **Download:** Linux x86-64 Flatpak, GNOME Platform 49, development app ID. This is a GitHub release, not a Flathub publication.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
