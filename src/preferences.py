@@ -54,8 +54,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
                            'sensitive', Gio.SettingsBindFlags.DEFAULT)
         shared.schema.bind('onboard-complete', self._download_group,
                            'visible', Gio.SettingsBindFlags.INVERT_BOOLEAN)
-        shared.schema.bind('onboard-complete', self._tmdb_group,
-                           'sensitive', Gio.SettingsBindFlags.DEFAULT)
+        # A valid key may be needed to complete setup in the first place.
+        for row in (self._language_comborow, self._update_freq_comborow):
+            shared.schema.bind('onboard-complete', row, 'sensitive', Gio.SettingsBindFlags.GET)
 
         shared.schema.bind('offline-mode', self._offline_switch,
                            'active', Gio.SettingsBindFlags.DEFAULT)
@@ -188,41 +189,54 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 shared.schema.set_string('update-freq', 'month')
                 logging.debug(f'Changed update frequency to month')
 
+    def _update_tmdb_controls(self) -> None:
+        downloading = self._download is not None
+        checking_key = self._key_check is not None
+        self._download_row.set_sensitive(not (downloading or checking_key))
+        self._tmdb_group.set_sensitive(not downloading)
+        self._check_own_key_button.set_sensitive(not checking_key)
+
     def _cancel_requests(self, dialog) -> None:
         for task in (self._download, self._key_check):
             if task is not None:
                 task.cancel()
         self._download = self._key_check = None
-        self._download_row.set_sensitive(True)
-        self._check_own_key_button.set_sensitive(True)
+        self._update_tmdb_controls()
 
     @Gtk.Template.Callback('_on_download_activate')
     def _on_download_activate(self, widget) -> None:
-        self._download_row.set_sensitive(False)
+        if self._download is not None or self._key_check is not None:
+            return
         self._download = shared.API_EXECUTOR.submit(local.update_languages)
+        self._update_tmdb_controls()
         self._download.add_done_callback(lambda task: GLib.idle_add(self._download_done, task))
 
     def _download_done(self, task) -> None:
         if task is not self._download:
             return
-        self._download = None
-        self._download_row.set_sensitive(True)
-        if task.exception() is not None:
-            logging.warning('Language download failed: %s', task.exception())
-            dialog = Adw.AlertDialog.new(
-                heading=_('Could Not Download Languages'),
-                body=_('Check your connection and TMDB key, then try again.'))
-            dialog.add_response('ok', C_('alert dialog action', '_OK'))
-            dialog.present(self)
-            return
+        try:
+            if task.cancelled():
+                return
+            error = task.exception()
+            if error is not None:
+                logging.warning('Language download failed: %s', error)
+                dialog = Adw.AlertDialog.new(
+                    heading=_('Could Not Download Languages'),
+                    body=_('Check your connection and TMDB key, then try again.'))
+                dialog.add_response('ok', C_('alert dialog action', '_OK'))
+                dialog.present(self)
+                return
 
-        local.update_movies_table()
-        local.update_series_table()
-        shared.schema.set_boolean('first-run', False)
-        shared.schema.set_boolean('offline-mode', False)
-        shared.schema.set_boolean('onboard-complete', True)
-        shared.schema.set_boolean('db-needs-update', False)
-        self._setup_languages()
+            local.update_movies_table()
+            local.update_series_table()
+            shared.schema.set_boolean('first-run', False)
+            shared.schema.set_boolean('offline-mode', False)
+            shared.schema.set_boolean('onboard-complete', True)
+            shared.schema.set_boolean('db-needs-update', False)
+            self._setup_languages()
+        finally:
+            self._download = None
+            self._update_tmdb_controls()
 
     @Gtk.Template.Callback('_on_clear_cache_activate')
     def _on_clear_cache_activate(self, user_data: object | None) -> None:
@@ -461,20 +475,27 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     @Gtk.Template.Callback('_on_check_own_key_button_clicked')
     def _on_check_own_key_button_clicked(self, widget) -> None:
+        if self._download is not None or self._key_check is not None:
+            return
+        if not self._use_own_key_switch.get_active():
+            return
         key = self._own_key_entryrow.get_text().strip()
-        self._check_own_key_button.set_sensitive(False)
         self._key_check = shared.API_EXECUTOR.submit(tmdb.check_key, key)
+        self._update_tmdb_controls()
         self._key_check.add_done_callback(lambda task: GLib.idle_add(self._key_done, key, task))
 
     def _key_done(self, key, task) -> None:
         if task is not self._key_check:
             return
-        self._key_check = None
-        self._check_own_key_button.set_sensitive(True)
-        if key != self._own_key_entryrow.get_text().strip() or not self._use_own_key_switch.get_active():
-            return
-        self._on_own_key_changed(None)
-        if task.exception() is not None or not shared.schema.set_string('own-tmdb-key', key):
-            self._own_key_entryrow.add_css_class('error')
-            return
-        self._own_key_entryrow.add_css_class('success')
+        try:
+            if (task.cancelled() or key != self._own_key_entryrow.get_text().strip()
+                    or not self._use_own_key_switch.get_active()):
+                return
+            self._on_own_key_changed(None)
+            if task.exception() is not None or not shared.schema.set_string('own-tmdb-key', key):
+                self._own_key_entryrow.add_css_class('error')
+                return
+            self._own_key_entryrow.add_css_class('success')
+        finally:
+            self._key_check = None
+            self._update_tmdb_controls()

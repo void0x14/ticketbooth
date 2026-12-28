@@ -892,24 +892,23 @@ msgstr "Aylık"
 #: src/ui/preferences.blp:65
 msgctxt "preferences"
 msgid "Use Your API Key"
-msgstr ""
+msgstr "Kendi API Anahtarını Kullan"
 
 #: src/ui/preferences.blp:66
 msgctxt "preferences"
 msgid ""
 "Register yours <a href='https://www.themoviedb.org/settings/api'>here</a>"
-msgstr ""
+msgstr "Anahtarınızı <a href='https://www.themoviedb.org/settings/api'>buradan</a> alın"
 
 #: src/ui/preferences.blp:70
 msgctxt "preferences"
 msgid "Your API key"
-msgstr ""
+msgstr "API anahtarınız"
 
 #: src/ui/preferences.blp:75
-#, fuzzy
 msgctxt "preferences"
 msgid "Save Key"
-msgstr "Kaydet"
+msgstr "Anahtarı Kaydet"
 
 #: src/ui/preferences.blp:86
 msgctxt "preferences"
@@ -959,11 +958,15 @@ msgid ""
 "After updating Ticket Booth we need to update the local database entries"
 msgstr ""
 
-#: src/ui/views/db_update_view.blp:49 src/ui/views/first_run_view.blp:55
+#: src/ui/views/first_run_view.blp:56
+msgid "Try Again"
+msgstr "Yeniden Dene"
+
+#: src/ui/views/db_update_view.blp:49 src/ui/views/first_run_view.blp:64
 msgid "Use Offline Mode"
 msgstr "Çevrim Dışı Kipi Kullan"
 
-#: src/ui/views/db_update_view.blp:55 src/ui/views/first_run_view.blp:61
+#: src/ui/views/db_update_view.blp:55 src/ui/views/first_run_view.blp:70
 msgid "Try again on next run"
 msgstr "Sonraki çalıştırmada tekrar dene"
 
@@ -1134,27 +1137,33 @@ msgstr "Koyu biçem"
 msgid "Search results"
 msgstr ""
 
-#: src/views/first_run_view.py:101
-msgid "Waiting for Network…"
-msgstr "Ağ Bekleniyor…"
-
-#: src/views/first_run_view.py:103
-msgid ""
-"For a complete experience, a download of 15 KB is required. However, if you "
-"are not connected to the Internet or don't want to wait, you can skip this "
-"step and continue offline without some features."
-msgstr ""
-"Tam bir deneyim için 15 KB'lık bir indirme gerekli. Ancak, internete bağlı "
-"değilseniz ya da beklemek istemiyorsanız, bu adımı atlayabilir ve bazı "
-"özellikler olmadan çevrim dışı olarak devam edebilirsiniz."
-
-#: src/views/first_run_view.py:107
+#: src/views/first_run_view.py:77
 msgid "Getting things ready…"
 msgstr "Her şey hazırlanıyor…"
 
-#: src/views/first_run_view.py:108
+#: src/views/first_run_view.py:78
 msgid "Downloading data"
 msgstr "Veriler indiriliyor"
+
+#: src/views/first_run_view.py:92
+msgid "TMDB API Key Missing or Invalid"
+msgstr "TMDB API Anahtarı Eksik veya Geçersiz"
+
+#: src/views/first_run_view.py:94
+msgid "Continue offline, then set your key in Preferences and select Complete Setup."
+msgstr "Çevrim dışı devam edin. Tercihler’de anahtarınızı kaydedip Kurulumu Tamamla’yı seçin."
+
+#: src/preferences.py:224 src/views/first_run_view.py:96
+msgid "Could Not Download Languages"
+msgstr "Dil Listesi İndirilemedi"
+
+#: src/preferences.py:225
+msgid "Check your connection and TMDB key, then try again."
+msgstr "Bağlantınızı ve TMDB anahtarınızı kontrol edip yeniden deneyin."
+
+#: src/views/first_run_view.py:97
+msgid "Try again or continue offline."
+msgstr "Yeniden deneyin veya çevrim dışı devam edin."
 
 #: src/views/main_view.py:57
 msgctxt "Category"

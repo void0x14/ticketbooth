@@ -25,7 +25,7 @@ template $FirstRunView: Adw.Bin {
       valign: center;
       vexpand: true;
 
-      Adw.Spinner {
+      Adw.Spinner _spinner {
         height-request: 64;
       }
 
@@ -48,6 +48,14 @@ template $FirstRunView: Adw.Bin {
           justify: center;
           wrap: true;
         }
+      }
+
+      Button _retry_btn {
+        visible: false;
+        halign: center;
+        label: _("Try Again");
+        clicked => $_download_languages();
+        styles ["pill"]
       }
 
       Button _offline_btn {

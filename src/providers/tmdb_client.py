@@ -13,6 +13,10 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
+class TMDBKeyError(ConnectionError):
+    """The API key is missing or was rejected by TMDB."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # The fixed HTTPS endpoints must not forward the user's key elsewhere.
@@ -33,6 +37,8 @@ def _fetch(url: str, limit: int, version: str) -> bytes:
             return data
     except HTTPError as error:
         error.close()
+        if error.code == 401:
+            raise TMDBKeyError('TMDB returned HTTP 401') from None
         raise ConnectionError(f'TMDB returned HTTP {error.code}') from None
     except (OSError, HTTPException, ValueError):
         raise ConnectionError('Could not retrieve a complete TMDB response') from None
@@ -50,8 +56,8 @@ class TMDBClient:
     def _get(self, endpoint: str, **params) -> dict | list:
         if self.offline:
             raise ConnectionError('Offline mode is enabled')
-        if not self.api_key:
-            raise ConnectionError('Missing TMDB API key')
+        if not self.api_key.strip():
+            raise TMDBKeyError('Missing TMDB API key')
         query = urlencode(dict(params, api_key=self.api_key))
         raw = _fetch(f'https://api.themoviedb.org/3/{endpoint}?{query}',
                      8 * 1024 * 1024, self.version)

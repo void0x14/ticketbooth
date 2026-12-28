@@ -150,9 +150,12 @@ class TicketboothApplication(Adw.Application):
     def on_preferences_action(self, widget: Gtk.Widget, user_data: object | None):
         """Callback for the app.preferences action."""
 
+        window = self.get_active_window()
+        if not isinstance(window, TicketboothWindow) or not window.can_show_preferences():
+            return
         pref_dialog = PreferencesDialog()
         logging.debug('Preferences dialog open')
-        pref_dialog.present(self.props.active_window)
+        pref_dialog.present(window)
 
     def create_action(self, name: Gtk.Widget, callback: Callable, shortcuts=None):
         """

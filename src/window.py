@@ -283,6 +283,10 @@ class TicketboothWindow(Adw.ApplicationWindow):
             
         self._show_library()
 
+    def can_show_preferences(self) -> bool:
+        return (self._win_stack.get_visible_child_name() == 'main'
+                and self.get_visible_dialog() is None)
+
     def request_manual_entry(self) -> None:
         """Wait for setup or migration and never cover an in-progress dialog."""
         self._manual_entry_pending = self._win_stack.get_visible_child_name() != 'main'

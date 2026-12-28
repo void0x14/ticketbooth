@@ -11,6 +11,7 @@ from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from .. import shared  # type: ignore
 from ..providers.local_provider import LocalProvider as local
+from ..providers.tmdb_client import TMDBKeyError
 
 
 @Gtk.Template(resource_path=shared.PREFIX + '/ui/views/first_run_view.ui')
@@ -31,8 +32,10 @@ class FirstRunView(Adw.Bin):
 
     __gtype_name__ = 'FirstRunView'
 
+    _spinner = Gtk.Template.Child()
     _heading_lbl = Gtk.Template.Child()
     _status_lbl = Gtk.Template.Child()
+    _retry_btn = Gtk.Template.Child()
     _offline_btn = Gtk.Template.Child()
     _retry_check_btn = Gtk.Template.Child()
 
@@ -62,10 +65,15 @@ class FirstRunView(Adw.Bin):
         self._download_languages()
 
     def _network_changed(self, monitor, available) -> None:
-        if available and self._request is None:
+        if available and self._retry_btn.get_visible():
             self._download_languages()
 
-    def _download_languages(self) -> None:
+    @Gtk.Template.Callback('_download_languages')
+    def _download_languages(self, widget=None) -> None:
+        if self._handler is None or self._request is not None:
+            return
+        self._retry_btn.set_visible(False)
+        self._spinner.set_visible(True)
         self._heading_lbl.set_label(_('Getting things ready…'))
         self._status_lbl.set_label(_('Downloading data'))
         self._request = shared.API_EXECUTOR.submit(local.update_languages)
@@ -75,11 +83,19 @@ class FirstRunView(Adw.Bin):
         if self._request is not task:
             return
         self._request = None
-        if task.exception() is not None:
-            logging.warning('Initial language download failed: %s', task.exception())
-            self._heading_lbl.set_label(_('Waiting for Network…'))
-            self._status_lbl.set_label(
-                _("For a complete experience, a download of 15 KB is required. However, if you are not connected to the Internet or don't want to wait, you can skip this step and continue offline without some features."))
+        try:
+            task.result()
+        except Exception as error:
+            logging.warning('Initial language download failed: %s', error)
+            self._spinner.set_visible(False)
+            if isinstance(error, TMDBKeyError):
+                self._heading_lbl.set_label(_('TMDB API Key Missing or Invalid'))
+                self._status_lbl.set_label(
+                    _('Continue offline, then set your key in Preferences and select Complete Setup.'))
+            else:
+                self._heading_lbl.set_label(_('Could Not Download Languages'))
+                self._status_lbl.set_label(_('Try again or continue offline.'))
+                self._retry_btn.set_visible(True)
             return
         self._cancel_setup()
         shared.schema.set_boolean('first-run', False)
@@ -97,6 +113,8 @@ class FirstRunView(Adw.Bin):
 
     @Gtk.Template.Callback('_on_offline_btn_clicked')
     def _on_offline_btn_clicked(self, widget) -> None:
+        if self._handler is None:
+            return
         self._cancel_setup()
         shared.schema.set_boolean('offline-mode', True)
         shared.schema.set_boolean('first-run', self._retry_check_btn.get_active())
