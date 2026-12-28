@@ -261,6 +261,11 @@ def _plan(base, local, incoming, unavailable):
     return report, updates, changed_shows
 
 
+def _refresh_series(db, changed_shows):
+    """Refresh release-aware progress after importing episode history."""
+    normalize_progress(db, changed_shows, mark_notification_read=True)
+
+
 def compare_libraries(base: Path, local: Path, incoming: Path) -> dict:
     """Plan a merge without returning private values or changing any input."""
     unavailable = set()
@@ -292,7 +297,7 @@ def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
                 if db.execute(statement, params).rowcount != 1:
                     raise ValueError('Could not update matching local title')
             if changed_shows:
-                normalize_progress(db, changed_shows, mark_notification_read=True)
+                _refresh_series(db, changed_shows)
             if updates:
                 # Independent edits can exceed the limit together. Don't leave a
                 # library that this command can no longer read on the next run.
