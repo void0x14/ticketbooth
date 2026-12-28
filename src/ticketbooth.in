@@ -34,6 +34,9 @@ sys.path.insert(1, pkgdatadir)
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 locale.bindtextdomain('ticketbooth', localedir)
 locale.textdomain('ticketbooth')
+# The folder chooser and import dialogs share Blueprint’s gettext catalogs.
+gettext.bindtextdomain('ticketbooth', localedir)
+gettext.textdomain('ticketbooth')
 gettext.install('ticketbooth', localedir)
 
 if __name__ == '__main__':
@@ -44,31 +47,33 @@ if __name__ == '__main__':
     if command in transfer_commands + json_commands:
         from pathlib import Path
 
-        directory = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share') / '@app_id@'
+        from src.providers.library_location import LibraryLocation
+
+        location = LibraryLocation('@app_id@')
         if command in json_commands:
             from src.providers.library_query import run_json_command
 
-            sys.exit(run_json_command(directory, command, sys.argv[2:]))
-
-        from src.providers.library_archive import export_library, import_library
-
-        if len(sys.argv) != 3:
+            if command == '--compare-library':
+                sys.exit(run_json_command(location.default, command, sys.argv[2:]))
+        elif len(sys.argv) != 3:
             sys.exit(f'Usage: ticketbooth {command} ARCHIVE.zip')
+
+        writable = command in ('--import-library', '--apply-library-edits')
         try:
-            if command == '--export-library':
-                export_library(directory, Path(sys.argv[2]))
-            else:
-                import_library(directory, Path(sys.argv[2]), '@prefix@')
+            with location.active(writable=writable) as directory:
+                if command in json_commands:
+                    sys.exit(run_json_command(directory, command, sys.argv[2:]))
+                from src.providers.library_archive import export_library, import_library
+
+                if command == '--export-library':
+                    export_library(directory, Path(sys.argv[2]))
+                else:
+                    import_library(directory, Path(sys.argv[2]), '@prefix@')
         except Exception as error:
             sys.exit(f'ticketbooth: {error}')
         sys.exit(0)
 
     import gi
-
-    # The import dialogs use gettext.gettext / pgettext, not builtins._.
-    # Point Python at the same catalogs as the Blueprint menu labels.
-    gettext.bindtextdomain('ticketbooth', localedir)
-    gettext.textdomain('ticketbooth')
 
     from gi.repository import Gio
     resource = Gio.Resource.load(os.path.join(pkgdatadir, 'ticketbooth.gresource'))
