@@ -99,3 +99,61 @@ CREATE TABLE IF NOT EXISTS languages (
     name TEXT NOT NULL
 );
 """
+
+
+def format_manual_id(number):
+    """Do not allocate a local ID that the archive format cannot represent."""
+    if not 0 <= number < 10**18:
+        raise ValueError('Manual ID exceeds the library format limit')
+    return f'M-{number}'
+
+
+def has_manual_ids(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='manual_ids'").fetchone() is not None
+
+
+def prepare_manual_ids(db):
+    """Install and backfill once inside the caller's write transaction."""
+    if has_manual_ids(db):
+        return
+    db.execute("""
+        CREATE TABLE manual_ids (
+            kind TEXT NOT NULL,
+            local_id TEXT NOT NULL,
+            uid TEXT NOT NULL UNIQUE,
+            PRIMARY KEY (kind, local_id)
+        )
+    """)
+    # Keep SQLite row layouts intact for older clients. A reused number is a
+    # new title, even if the deleting connection did not enable foreign keys.
+    for table in ('movies', 'series'):
+        db.execute(f"""
+            INSERT INTO manual_ids SELECT '{table}', id, lower(hex(randomblob(16)))
+            FROM {table} WHERE id GLOB 'M-*' OR manual
+        """)
+        db.execute(f"""
+            CREATE TRIGGER {table}_manual_insert AFTER INSERT ON {table}
+            WHEN NEW.id GLOB 'M-*' OR NEW.manual BEGIN
+                INSERT INTO manual_ids VALUES ('{table}', NEW.id, lower(hex(randomblob(16))));
+            END
+        """)
+        db.execute(f"""
+            CREATE TRIGGER {table}_manual_delete AFTER DELETE ON {table}
+            WHEN OLD.id GLOB 'M-*' OR OLD.manual BEGIN
+                DELETE FROM manual_ids WHERE kind = '{table}' AND local_id = OLD.id;
+            END
+        """)
+
+
+def manual_uid(db, table, identifier):
+    match = db.execute('SELECT uid FROM manual_ids WHERE kind = ? AND local_id = ?',
+                       (table, identifier)).fetchone()
+    return match[0] if match else None
+
+
+def restore_manual_uid(db, table, identifier, uid):
+    """A replacement carries its old identity, not the temporary new one."""
+    updated = db.execute('UPDATE manual_ids SET uid = ? WHERE kind = ? AND local_id = ?',
+                         (uid, table, identifier))
+    if not updated.rowcount:
+        raise ValueError('Missing manual title identity')

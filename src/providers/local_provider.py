@@ -381,6 +381,14 @@ class LocalProvider:
         LocalProvider.create_languages_table()
 
     @staticmethod
+    def prepare_manual_ids() -> None:
+        """Upgrade existing libraries on desktop startup, never during export."""
+        with sqlite3.connect(shared.db) as connection:
+            if not library_schema.has_manual_ids(connection):
+                connection.execute('BEGIN IMMEDIATE')
+                library_schema.prepare_manual_ids(connection)
+
+    @staticmethod
     def update_languages() -> None:
         """Fetch before locking SQLite, then publish all languages together."""
         languages = tmdb.get_languages()
@@ -480,10 +488,16 @@ class LocalProvider:
     def _save_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:
         """Commit a show, its seasons and episodes as a single transaction."""
         with sqlite3.connect(shared.db) as connection:
+            uid = None
             if replace_id is not None:
                 # Cascade inside this transaction. Any insert error must restore
                 # the original show, including episode watch state and notes.
                 connection.execute('PRAGMA foreign_keys = ON')
+                if serie.id.startswith('M-') or serie.manual:
+                    # Manual edits can allocate a different local show number.
+                    connection.execute('BEGIN IMMEDIATE')
+                    library_schema.prepare_manual_ids(connection)
+                    uid = library_schema.manual_uid(connection, 'series', replace_id)
                 removed = connection.execute('DELETE FROM series WHERE id = ?', (replace_id,))
                 if not removed.rowcount:
                     raise LookupError('Series was removed during refresh')
@@ -546,6 +560,8 @@ class LocalProvider:
                 serie.watched,
                 serie.notes,
             ))
+            if uid is not None:
+                library_schema.restore_manual_uid(connection, 'series', serie.id, uid)
 
             for season in serie.seasons:
                 sql = 'INSERT INTO seasons VALUES (?,?,?,?,?,?,?);'
@@ -1118,34 +1134,34 @@ class LocalProvider:
             return next_manual_id(connection, "series")
 
     @staticmethod
-    def get_next_manual_season() -> str:
+    def get_next_manual_season(count: int = 1) -> str:
         """
         Calculates the next id for a manually added season.
 
         Args:
-            None
+            count: consecutive season numbers required
 
         Returns:
             string with calculated id
         """
 
         with sqlite3.connect(shared.db) as connection:
-            return next_manual_id(connection, "seasons")
+            return next_manual_id(connection, "seasons", count)
 
     @staticmethod
-    def get_next_manual_episode() -> str:
+    def get_next_manual_episode(count: int = 1) -> str:
         """
         Calculates the next id for a manually added episode.
 
         Args:
-            None
+            count: consecutive episode numbers required
 
         Returns:
             string with calculated id
         """
 
         with sqlite3.connect(shared.db) as connection:
-            return next_manual_id(connection, "episodes")
+            return next_manual_id(connection, "episodes", count)
 
     @staticmethod
     def get_language_by_name(name: str) -> LanguageModel | None:

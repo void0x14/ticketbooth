@@ -57,14 +57,40 @@ paths, logs, or credentials. Inspect can include private notes.
 - Import merges titles rather than mirroring deletions. For matching titles,
   the archive wins, including notes, watch state, seasons and episodes. Back
   up the receiving library first if it has edits you need to keep.
-- Different manual titles can have the same local number. On collision,
-  Ticket Booth matches by title, original title and release date or assigns
-  a new number, then links seasons and episodes to the destination series.
+- A manual movie or series has a local number such as `M-1` and a separate
+  transfer identity. A renamed title updates its previous import, even if
+  its number changed. Different identities stay separate, even for identical
+  titles. On a number collision the importer allocates a free local number
+  and links seasons and episodes to the destination series.
 - Version 2 stores UTF-8 JSON in data.json and one copy of each available
   local picture under images/ followed by its SHA-256 digest. No source
   image paths, API credentials, app preferences or logs are required.
 - The importer also accepts the earlier unversioned format. Missing pictures
   omitted by that exporter use placeholders. A damaged version 2 picture
   aborts the database merge; an incomplete export does not replace a backup.
+
+### Compatibility of manual titles
+
+Opening the desktop library or successfully importing a ZIP initializes
+the `manual_ids` table once. Each `M-` or manually flagged movie and series
+gets a random 128-bit ID. Edits preserve it; removing it and adding it again gives
+it a new ID. The original tables and their local keys do not change.
+Export and query commands stay read-only. Exporting a database that has
+not been upgraded yet produces a version 2 archive without these IDs.
+
+In version 2 the optional top-level `manual_ids` object contains `movies`
+and `series` maps from local numbers to unique 32-character lowercase hex
+IDs. If present, both maps must be complete. Older readers ignore this
+field and drop it on re-export. Do not open the upgraded database with an
+older build: replacing a title there can reset its identity. Without
+archive identities, number collisions still use
+the old title, original title and release date match. Renames may duplicate
+entries on that path. Two libraries upgraded separately do not acquire
+shared IDs for previously copied titles.
+
+A legacy manual title with a numeric ID is assigned a free `M-` number
+when its number is already taken by a TMDB title. If the receiving library
+instead has a manual title occupying an incoming TMDB number, the import
+stops without changing the library. TMDB numbers cannot be reassigned.
 
 This is an explicit snapshot transfer, not automatic two-way synchronization.

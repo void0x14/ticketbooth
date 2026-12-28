@@ -12,7 +12,7 @@ measurement. A working part does not close the whole goal.
 | 1 | Details navigation | Movie and series details use one header. Back restores the source view. | Implemented for the desktop client. |
 | 2 | Custom API Engine | The [TMDB client](../src/providers/tmdb_client.py) takes explicit settings from the [desktop adapter](../src/providers/tmdb_provider.py). Search, add, refresh and inspection share a [provider, kind and external ID](../src/providers/title_source.py). | Only TMDB can be fetched and mapped to current library and archive keys. |
 | 2 | Smart Routing | Offline mode and cached artwork reduce network dependence. | No alternative-source selection or failover. |
-| 2 | Shadow Architecture | SQLite stores related movies, series, seasons and episodes. Imports handle local ID collisions. | No shared device identities, change history or distributed conflict handling. |
+| 2 | Shadow Architecture | SQLite stores related movies, series, seasons and episodes. [Manual title identities](LIBRARY.md#compatibility-of-manual-titles) survive ZIP transfers, renames and local number collisions. | No shared device identities, change history or distributed conflict handling. |
 | 3 | Android & iOS Port | The desktop layout adapts to small windows. | No native phone clients, Android or iOS build targets, or device releases. |
 | 3 | Dynamic Feature Delivery | Settings are local. | No remote feature delivery or update channel. |
 | 3 | Cloud-Agnostic Sync | Users can transfer a closed ZIP through their own storage. | Transfers are manual. Deletions and concurrent edits do not sync. |

@@ -23,14 +23,24 @@ _IMAGES = {
 }
 
 
-def next_manual_id(connection, table):
-    """Use numeric ordering: lexicographic MAX would put M-9 after M-10."""
+def next_manual_id(connection, table, count=1):
+    """Allocate a contiguous run, normally after the highest local number."""
     if table not in _TABLES:
         raise ValueError('Unknown library table')
-    number, = connection.execute(
-        f"SELECT MAX(CAST(substr(id, 3) AS INTEGER)) FROM {table} WHERE id LIKE 'M-%'"
-    ).fetchone()
-    return f'M-{(number or 0) + 1}'
+    count = max(1, count)
+    numbers = f"SELECT CAST(substr(id, 3) AS INTEGER) AS n FROM {table} WHERE id LIKE 'M-%'"
+    highest, = connection.execute(f'SELECT MAX(n) FROM ({numbers})').fetchone()
+    first = (highest or 0) + 1
+    if first + count > 10**18:
+        # A single imported 18-digit maximum must not block future additions.
+        # Only scan for a gap on overflow; the editor also allocates batches.
+        first = 1
+        for (occupied,) in connection.execute(f'{numbers} ORDER BY n'):
+            if occupied >= first + count:
+                break
+            first = max(first, occupied + 1)
+        library_schema.format_manual_id(first + count - 1)
+    return library_schema.format_manual_id(first)
 
 
 def _rows(db, sql, params=()):
@@ -53,18 +63,58 @@ def _records(data):
                 yield 'episodes', episode, source_id
 
 
-def _manual_id(db, table, row, assigned):
+def _unique_object(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError('Duplicate library field')
+    return obj
+
+
+def _manual_ids(data):
+    """A v2 identity map is optional, but if supplied it must be unambiguous."""
+    if 'manual_ids' not in data:
+        return {}
+    ids = data['manual_ids']
+    if data.get('version') != 2 or not isinstance(ids, dict) or set(ids) != {'movies', 'series'}:
+        raise ValueError('Invalid manual title identities')
+    seen = set()
+    for table, mapping in ids.items():
+        expected = {row['id'] for row in data[table] if row['id'].startswith('M-') or row['manual']}
+        if not isinstance(mapping, dict) or set(mapping) != expected:
+            raise ValueError(f'Incompatible manual identities in {table}')
+        for uid in mapping.values():
+            if not isinstance(uid, str) or not re.fullmatch('[0-9a-f]{32}', uid) or uid in seen:
+                raise ValueError('Invalid or duplicate manual title identity')
+            seen.add(uid)
+    return ids
+
+
+def _manual_id(db, table, row, assigned, uid):
     """A local sequence number is not a portable identity between devices."""
     identifier = row['id']
-    if not identifier.startswith('M-') or not db.execute(
-            f'SELECT 1 FROM {table} WHERE id = ?', (identifier,)).fetchone():
+    title = table in ('movies', 'series')
+    if title and row['manual'] not in (None, 0, 1):
+        raise ValueError('Invalid manual title flag')
+    if not identifier.startswith('M-') and not (title and row['manual']):
+        # Legacy manual titles can occupy a numeric provider key. Never delete
+        # one (or cascade to its episodes) to make room for a TMDB title.
+        if title and db.execute(f'SELECT 1 FROM {table} WHERE id = ? AND manual',
+                                (identifier,)).fetchone():
+            raise ValueError(f'Local manual title occupies {table} provider ID {identifier}')
         return identifier
-    if table in ('movies', 'series'):
-        # Reuse a previously imported title even if it had to be renumbered.
+    if uid is not None:
+        match = db.execute('SELECT local_id FROM manual_ids WHERE kind = ? AND uid = ?',
+                           (table, uid)).fetchone()
+        if match:
+            return match[0]
+    if not db.execute(f'SELECT 1 FROM {table} WHERE id = ?', (identifier,)).fetchone():
+        return identifier
+    if uid is None and title:
+        # Only legacy archives need the metadata heuristic.
         matches = db.execute(
-            f"SELECT id FROM {table} WHERE id LIKE 'M-%' AND title IS ? "
+            f"SELECT id FROM {table} WHERE (id LIKE 'M-%' OR (id = ? AND manual)) AND title IS ? "
             'AND original_title IS ? AND release_date IS ? ORDER BY id = ? DESC, rowid',
-            (row['title'], row['original_title'], row['release_date'], identifier))
+            (identifier, row['title'], row['original_title'], row['release_date'], identifier))
         for (match,) in matches:
             if match not in assigned:
                 return match
@@ -96,6 +146,11 @@ def export_library(directory: Path, target: Path) -> None:
                 'SELECT iso_639_1, name FROM languages WHERE iso_639_1 IN '
                 '(SELECT original_language FROM movies UNION SELECT original_language FROM series)')),
         }
+        if library_schema.has_manual_ids(db):
+            data['manual_ids'] = {'movies': {}, 'series': {}}
+            for kind, identifier, uid in db.execute('SELECT kind, local_id, uid FROM manual_ids'):
+                data['manual_ids'][kind][identifier] = uid
+            _manual_ids(data)
         shows = {show["id"]: show for show in data["series"]}
         for show in shows.values():
             show["seasons"] = []
@@ -195,10 +250,11 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
         # Both Ticket Booth formats store the manifest and artwork uncompressed.
         if any(entry.compress_type != ZIP_STORED for entry in archive.infolist()):
             raise ValueError("Unsupported library compression")
-        data = json.loads(archive.read('data.json'))
+        data = json.loads(archive.read('data.json'), object_pairs_hook=_unique_object)
         version = data.get('version', 1)
         if version not in (1, 2) or not all(isinstance(data[t], list) for t in ('movies', 'series')):
             raise ValueError('Unsupported library format')
+        identities = _manual_ids(data)
 
         directory.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(directory / "data.db")) as db, db:
@@ -207,6 +263,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
             for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
                               library_schema.SEASONS, library_schema.EPISODES):
                 db.execute(statement)
+            library_schema.prepare_manual_ids(db)
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}
             assigned = {t: set() for t in _TABLES}
@@ -220,7 +277,8 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 nested = {'series': {'seasons'}, 'seasons': {'episodes'}}.get(table, set())
                 if set(row) != set(allowed) | nested:
                     raise ValueError(f'Incompatible {table} columns')
-                row['id'] = _manual_id(db, table, row, assigned[table])
+                uid = identities.get(table, {}).get(identifier)
+                row['id'] = _manual_id(db, table, row, assigned[table], uid)
                 assigned[table].add(row['id'])
 
                 if table in ('movies', 'series'):
@@ -232,6 +290,8 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                                'WHERE languages.name=languages.iso_639_1', (code, name))
                     # Incoming titles replace same-ID titles as stated in the import dialog.
                     # ON DELETE CASCADE removes only the replaced show's children.
+                    if uid is None and (identifier.startswith('M-') or row['manual']):
+                        uid = library_schema.manual_uid(db, table, row['id'])
                     db.execute(f'DELETE FROM {table} WHERE id = ?', (row['id'],))
 
                 for field in _IMAGES[table]:
@@ -240,4 +300,6 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 placeholders = ', '.join('?' for _ in allowed)
                 db.execute(f"INSERT INTO {table} ({', '.join(allowed)}) VALUES ({placeholders})",
                            [row[key] for key in allowed])
+                if uid is not None:
+                    library_schema.restore_manual_uid(db, table, row['id'], uid)
         rollback.pop_all()

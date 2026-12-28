@@ -25,6 +25,7 @@ from ..models.language_model import LanguageModel
 from ..models.movie_model import MovieModel
 from ..models.season_model import SeasonModel
 from ..models.series_model import SeriesModel
+from ..providers.library_schema import format_manual_id
 from ..providers.local_provider import LocalProvider as local
 from ..widgets.season_expander import SeasonExpander
 
@@ -327,7 +328,6 @@ class AddManualDialog(Adw.Dialog):
             "activate_notification": False,
             "new_release": False,
             "soon_release": False,
-            "notes": '',
             "recent_change": False,
         }
         if is_movie:
@@ -338,7 +338,7 @@ class AddManualDialog(Adw.Dialog):
             seasons = []
         else:
             fields.update(created_by=self._creator_entry.get_text(),
-                          in_production=self._production_checkbtn.get_active(), watched=False)
+                          in_production=self._production_checkbtn.get_active())
             seasons = [(name, image, tuple(episodes)) for name, image, episodes in self.seasons]
 
         saved = None
@@ -381,7 +381,7 @@ class AddManualDialog(Adw.Dialog):
 
         poster_uri, color = (poster, False) if old else self._copy_image_to_data(
             poster, shared.poster_dir, fields["title"])
-        fields.update(poster_path=poster_uri, color=color)
+        fields.update(poster_path=poster_uri, color=color, notes=old.notes if old else '')
         if not is_movie:
             return self._save_series(old, fields, seasons)
 
@@ -394,8 +394,10 @@ class AddManualDialog(Adw.Dialog):
 
     def _save_series(self, old, fields, season_edits) -> SeriesModel:
         show_id = local.get_next_manual_series()
-        base_season_id = local.get_next_manual_season()
-        base_episode_id = local.get_next_manual_episode()
+        base_season_id = local.get_next_manual_season(len(season_edits))
+        # The existing numbering leaves one unused ID between seasons.
+        span = sum(len(episodes) for _, _, episodes in season_edits) + len(season_edits) - 1
+        base_episode_id = local.get_next_manual_episode(span)
 
         seasons = []
         for idx, season in enumerate(season_edits):
@@ -420,7 +422,6 @@ class AddManualDialog(Adw.Dialog):
                                                      )
                 episode_id = self._increment_manual_id(base_episode_id, jdx)
                 season_number = idx+1
-                watched = False
 
                 episodes.append(EpisodeModel(t=(
                     episode_id,     # id
@@ -431,11 +432,12 @@ class AddManualDialog(Adw.Dialog):
                     show_id,        # show id
                     still_uri,      # still uri
                     episode[0],     # title
-                    watched         # watched
+                    episode[5]      # watched follows the edited episode, not its position
                 )))
 
-            base_episode_id = self._increment_manual_id(
-                base_episode_id, len(episodes)+1)
+            if idx + 1 < len(season_edits):
+                base_episode_id = self._increment_manual_id(
+                    base_episode_id, len(episodes)+1)
             season_id = self._increment_manual_id(base_season_id, idx)
             season_number = idx+1
 
@@ -450,9 +452,12 @@ class AddManualDialog(Adw.Dialog):
                 episodes        # season episodes
             )))
 
+        episode_count = self._compute_episode_number(seasons)
         serie = SeriesModel(t=dict(fields,
                                    id=show_id,
-                                   episodes_number=self._compute_episode_number(seasons),
+                                   episodes_number=episode_count,
+                                   watched=episode_count > 0 and all(
+                                       ep.watched for season in seasons for ep in season.episodes),
                                    last_air_date='',
                                    next_air_date='',
                                    seasons_number=len(seasons),
@@ -475,7 +480,7 @@ class AddManualDialog(Adw.Dialog):
         """
 
         tmp = id.split('-')
-        return f'M-{int(tmp[1]) + amount}'
+        return format_manual_id(int(tmp[1]) + amount)
 
     def _compute_badge_color(self, poster_path) -> bool:
         """
@@ -613,4 +618,3 @@ class AddManualDialog(Adw.Dialog):
         if active_name == "series":
             return True
         return False
-    
