@@ -38,9 +38,11 @@ class MainView(Adw.Bin):
     """
 
     __gtype_name__ = 'MainView'
+    _SEARCH_MODES = ('title', 'genre', 'overview', 'notes', 'tmdb-id')
 
     _navigation_view = Gtk.Template.Child()
     _library_page = Gtk.Template.Child()
+    _library_back_btn = Gtk.Template.Child()
     _tab_stack = Gtk.Template.Child()
     _show_search_btn = Gtk.Template.Child()
     _menu_btn = Gtk.Template.Child()
@@ -93,14 +95,37 @@ class MainView(Adw.Bin):
         shared.schema.bind('search-enabled', self._show_search_btn,
                            'active', Gio.SettingsBindFlags.DEFAULT)
 
-        self._search_mode.connect(
-            'notify::selected', self._on_search_mode_changed)
+        self._search_bar.connect_entry(self._search_entry)
+        self._search_mode.set_selected(self._SEARCH_MODES.index(shared.schema.get_string('search-mode')))
+        self._search_mode.connect('notify::selected', self._on_search_mode_changed)
+        for key in ('search-enabled', 'search-query', 'search-mode', 'view-sorting',
+                    'separate-watched', 'hide-watched'):
+            shared.schema.connect(f'changed::{key}', self._refresh_library_query)
 
         self._tab_stack.connect(
             'notify::visible-child-name', self._check_needs_refresh)
 
+        self.movies_nav.connect('notify::visible-page', self._sync_library_back)
+        self.series_nav.connect('notify::visible-page', self._sync_library_back)
+        self._tab_stack.connect('notify::visible-child', self._sync_library_back)
+        self._sync_library_back()
+
         # Theme switcher (Adapted from https://gitlab.gnome.org/tijder/blueprintgtk/)
         self._menu_btn.get_popover().add_child(ThemeSwitcher(), 'themeswitcher')
+
+    def _sync_library_back(self, *_args) -> None:
+        navigation = self._tab_stack.get_visible_child()
+        page = navigation.get_visible_page()
+        self._library_back_btn.set_visible(
+            page is not None and navigation.get_previous_page(page) is not None)
+
+    @Gtk.Template.Callback('_on_library_back_clicked')
+    def _on_library_back_clicked(self, _button: Gtk.Button) -> None:
+        self._tab_stack.get_visible_child().pop()
+
+    def _refresh_library_query(self, *_args) -> None:
+        for navigation in (self.movies_nav, self.series_nav):
+            self._refresh_nav_view(navigation)
 
     def _new_grid(self, *, movie_view: bool, dashboard_mode: bool) -> ContentGridView:
         grid = ContentGridView(movie_view=movie_view, dashboard_mode=dashboard_mode)
@@ -116,7 +141,6 @@ class MainView(Adw.Bin):
         if self._navigation_view.get_visible_page() is not self._library_page:
             return
 
-        shared.schema.set_boolean('search-enabled', False)
         # DetailsView owns its header and is already an Adw.NavigationPage.
         self._navigation_view.push(DetailsView(content, grid))
 
@@ -570,18 +594,13 @@ class MainView(Adw.Bin):
 
     @Gtk.Template.Callback()
     def _on_search_btn_toggled(self, user_data: GObject.GPointer | None) -> None:
-        shared.schema.set_boolean(
-            'search-enabled', self._show_search_btn.get_active())
-        shared.schema.set_string('search-query', '')
+        enabled = self._show_search_btn.get_active()
+        shared.schema.set_boolean('search-enabled', enabled)
+        if not enabled:
+            self._search_entry.set_text('')
+            shared.schema.set_string('search-query', '')
 
     def _on_search_mode_changed(self, pspec: GObject.ParamSpec, user_data: object | None) -> None:
-        if self._search_mode.get_selected() == 0:
-            shared.schema.set_string('search-mode', 'title')
-        elif self._search_mode.get_selected() == 1:
-            shared.schema.set_string('search-mode', 'genre')
-        elif self._search_mode.get_selected() == 2:
-            shared.schema.set_string('search-mode', 'overview')
-        elif self._search_mode.get_selected() == 3:
-            shared.schema.set_string('search-mode', 'notes')
-        elif self._search_mode.get_selected() == 4:
-            shared.schema.set_string('search-mode', 'tmdb-id')
+        selected = self._search_mode.get_selected()
+        if selected < len(self._SEARCH_MODES):
+            shared.schema.set_string('search-mode', self._SEARCH_MODES[selected])

@@ -21,6 +21,7 @@ from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 import src.providers.local_provider as local
 
+from .. import shared
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
 from ..widgets.poster_button import PosterButton
@@ -93,12 +94,12 @@ class ContentGridView(Adw.Bin):
         self._stack.add_named(loading_box, 'loading')
         
         # Empty page  
-        empty_page = Adw.StatusPage(
+        self._empty_page = Adw.StatusPage(
             icon_name='folder-symbolic',
             title=_("No Content"),
             description=_("Add movies or series to get started")
         )
-        self._stack.add_named(empty_page, 'empty')
+        self._stack.add_named(self._empty_page, 'empty')
         
         # Filled page with GridView
         # KINETIC SCROLLING DISABLED: GTK4 GridView + kinetic scrolling
@@ -131,7 +132,7 @@ class ContentGridView(Adw.Bin):
         self._grid_view = Gtk.GridView(
             model=selection,
             factory=self._factory,
-            min_columns=3,
+            min_columns=1,
             max_columns=5,
             single_click_activate=True
         )
@@ -218,48 +219,74 @@ class ContentGridView(Adw.Bin):
             self._start_loading()
 
     def _start_loading(self) -> None:
-        """Only one load per generation, even when the grid is remapped."""
+        """Read settings on the main thread; filter metadata before making tiles."""
+        schema = shared.schema
+        query = schema.get_string('search-query').strip().casefold() if schema.get_boolean('search-enabled') else ''
+        mode = schema.get_string('search-mode')
+        sort = schema.get_string('view-sorting')
+        hide_watched = schema.get_boolean('hide-watched') and not query
+        group_watched = schema.get_boolean('separate-watched') and not query
         self._content_loaded = True
         threading.Thread(target=self._fetch_data_thread,
-                         args=(self._load_generation,), daemon=True).start()
+                         args=(self._load_generation, query, mode, sort, hide_watched, group_watched),
+                         daemon=True).start()
 
-    def _fetch_data_thread(self, generation: int) -> None:
-        """Executed in background thread: Fetch raw data AND create models."""
+    def _fetch_data_thread(self, generation: int, query: str, mode: str, sort: str,
+                           hide_watched: bool, group_watched: bool) -> None:
+        provider = local.LocalProvider
+        if self.movie_view:
+            get_all, get_recent, get_count = (provider.get_all_movies_raw,
+                                               provider.get_recent_movies_raw,
+                                               provider.get_total_movie_count)
+            model = MovieModel
+        else:
+            get_all, get_recent, get_count = (provider.get_all_series_raw,
+                                               provider.get_recent_series_raw,
+                                               provider.get_total_series_count)
+            model = SeriesModel
+
         try:
-            total_count = 0
-            if self.movie_view:
-                if self.dashboard_mode:
-                    data = local.LocalProvider.get_recent_movies_raw(limit=10) or []
-                    total_count = local.LocalProvider.get_total_movie_count()
-                else:
-                    data = local.LocalProvider.get_all_movies_raw() or []
-                    
-                models = [MovieModel(t=item) for item in data]
+            if self.dashboard_mode and not query and not hide_watched:
+                rows = get_recent(limit=10)
+                total_count = get_count()
             else:
-                if self.dashboard_mode:
-                    data = local.LocalProvider.get_recent_series_raw(limit=10) or []
-                    total_count = local.LocalProvider.get_total_series_count()
-                else:
-                    data = local.LocalProvider.get_all_series_raw() or []
-                    
-                models = [SeriesModel(t=item) for item in data]
-            
-            # Models ready, send to chunked loader
-            GLib.idle_add(self._on_models_ready, generation, models, total_count)
-            
-        except Exception as e:
-            logging.error(f"[ContentGridView] Thread error: {e}")
-            GLib.idle_add(self._on_models_ready, generation, [], 0)
+                rows = get_all()
+                if query:
+                    field = {'genre': 'genres', 'overview': 'overview',
+                             'notes': 'notes', 'tmdb-id': 'id'}.get(mode, 'title')
+                    rows = [row for row in rows if query in str(row[field] or '').casefold()]
+                if hide_watched:
+                    rows = [row for row in rows if not row['watched']]
+                total_count = len(rows)
+                if self.dashboard_mode and not query:
+                    rows = sorted(rows, key=lambda row: row['add_date'] or '', reverse=True)[:10]
 
-    def _on_models_ready(self, generation: int, models: list, total_count: int) -> bool:
+            field = ('title' if sort in ('az', 'za') else
+                     'release_date' if sort.startswith('released-') else 'add_date')
+            rows.sort(key=lambda row: str(row[field] or '').casefold(),
+                      reverse=sort == 'za' or sort.endswith('-new'))
+            if group_watched:
+                rows.sort(key=lambda row: bool(row['watched']))
+
+            models = [model(t=row) for row in rows]
+            GLib.idle_add(self._on_models_ready, generation, models, total_count, bool(query))
+        except Exception:
+            logging.exception("Could not load the watchlist")
+            GLib.idle_add(self._on_models_ready, generation, [], 0, bool(query))
+
+    def _on_models_ready(self, generation: int, models: list, total_count: int, searching: bool) -> bool:
         # An earlier database read can finish after the grid was invalidated.
         if generation != self._load_generation:
             return False
 
         if self.dashboard_mode:
+            self.show_all_btn.set_visible(not searching)
             self.show_all_btn.set_label(_("Show All ({})").format(total_count))
 
         if not models:
+            self._empty_page.set_title(_("No matching titles") if searching else _("No Content"))
+            self._empty_page.set_description(
+                _("Try a different search.") if searching else _("Add movies or series to get started"))
             self._stack.set_visible_child_name('empty')
             return False
 

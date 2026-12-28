@@ -50,6 +50,7 @@ template $MainView: Adw.Bin {
           condition("max-width: 550sp")
           setters {
             _header_bar.title-widget: null;
+            _header_bar.decoration-layout: ":close";
             _switcher_bar.reveal: true;
             _search_entry.width-request: -1;
           }
@@ -64,6 +65,14 @@ template $MainView: Adw.Bin {
               display-mode: both;
               styles ["flat"]
             };
+
+            [start]
+            Button _library_back_btn {
+              icon-name: "go-previous-symbolic";
+              tooltip-text: _("Back to overview");
+              visible: false;
+              clicked => $_on_library_back_clicked();
+            }
 
             [start]
             MenuButton _add_btn {
