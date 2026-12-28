@@ -312,7 +312,7 @@ class AddManualDialog(Adw.Dialog):
 
     @Gtk.Template.Callback('_on_done_btn_clicked')
     def _on_done_btn_clicked(self, user_data: object | None) -> None:
-        # Snapshot the form on GTK's main thread before closing the dialog.
+        # Snapshot on GTK's main thread; retain the form until the write succeeds.
         old = self._content if self.edit_mode else None
         original_ids = self._original_ids
         is_movie = self._toggle_group.get_active_name() == 'movies'
@@ -323,8 +323,8 @@ class AddManualDialog(Adw.Dialog):
         selected = self._original_language_comborow.get_selected()
         language = self._language_codes[selected] if selected < len(self._language_codes) else 'xx'
         fields = {
-            "add_date": datetime.now(),
-            "backdrop_path": '',
+            "add_date": old.add_date if old else datetime.now(),
+            "backdrop_path": old.backdrop_path if old else '',
             "genres": ''.join(self._genres_entry.get_text().split()),
             "manual": True,
             "original_language": language,
@@ -335,10 +335,10 @@ class AddManualDialog(Adw.Dialog):
             "status": self._status_entry.get_text(),
             "tagline": self._tagline_entry.get_text(),
             "title": title,
-            "activate_notification": False,
-            "new_release": False,
-            "soon_release": False,
-            "recent_change": False,
+            "activate_notification": old.activate_notification if old else False,
+            "new_release": old.new_release if old else False,
+            "soon_release": old.soon_release if old else False,
+            "recent_change": old.recent_change if old else False,
         }
         if is_movie:
             fields.update(budget=int(self._budget_spinrow.get_value()),
@@ -363,13 +363,20 @@ class AddManualDialog(Adw.Dialog):
                 return False
 
         def complete(source, result, _cancellable, activity):
+            self.set_sensitive(True)
+            self.set_can_close(True)
             if activity.activity_finish(result, source) is True:
+                self.close()
                 if old is not None:
                     self.emit('edit-saved', saved)
                 if window is not None:
                     window.activate_action('win.refresh', None)
             else:
                 activity.error()
+                alert = Adw.AlertDialog(heading=_("Could Not Save Title"),
+                                        body=_("Your entries are still here. Try saving again."))
+                alert.add_response('ok', C_('alert dialog action', '_OK'))
+                alert.present(self)
             activity.end()
 
         if old is not None:
@@ -378,11 +385,12 @@ class AddManualDialog(Adw.Dialog):
         else:
             action = ActivityType.ADD
             label = C_('Background activity title', 'Add {title}')
+        self.set_can_close(False)
+        self.set_sensitive(False)
         BackgroundQueue.add(
             activity=BackgroundActivity(activity_type=action, title=label.format(title=title),
                                         task_function=save),
             on_done=complete)
-        self.close()
 
     @classmethod
     def _save_content(cls, old, is_movie, fields, poster, seasons, original_ids=None):
@@ -390,7 +398,7 @@ class AddManualDialog(Adw.Dialog):
         if fields["original_language"] == 'xx' and local.get_language_by_code('xx') is None:
             local.add_language(LanguageModel(t=('xx', _('No language'))))
 
-        poster_uri, color = (poster, False) if old else cls._copy_image_to_data(
+        poster_uri, color = (poster, old.color) if old else cls._copy_image_to_data(
             poster, shared.poster_dir, fields["title"])
         fields.update(poster_path=poster_uri, color=color, notes=old.notes if old else '')
         if not is_movie:
@@ -463,10 +471,10 @@ class AddManualDialog(Adw.Dialog):
                                    episodes_number=episode_count,
                                    watched=episode_count > 0 and all(
                                        ep.watched for season in seasons for ep in season.episodes),
-                                   last_air_date='',
-                                   next_air_date='',
+                                   last_air_date=old.last_air_date if old else '',
+                                   next_air_date=old.next_air_date if old else '',
                                    seasons_number=len(seasons),
-                                   last_episode_number=0,
+                                   last_episode_number=old.last_episode_number if old else '',
                                    seasons=seasons))
         # Preserve the old series and artwork until the replacement commits.
         if old:
@@ -575,9 +583,7 @@ class AddManualDialog(Adw.Dialog):
             None
         """
 
-        if active_name == "movie":
-            return True
-        return False
+        return active_name == "movies"
     
     @Gtk.Template.Callback()
     def _show_for_series(self, source: Gtk.Widget, active_name: str) -> bool:

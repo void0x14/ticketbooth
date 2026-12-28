@@ -499,6 +499,12 @@ class LocalProvider:
                     if current != original_ids:
                         raise ValueError('Manual series changed while editing')
                     uid, children = current
+                    # These preferences are edited outside the metadata form.
+                    # Read them under the same lock as the replacement.
+                    (serie.notes, serie.activate_notification, serie.new_release,
+                     serie.soon_release, serie.recent_change) = connection.execute(
+                        """SELECT notes, activate_notification, new_release, soon_release,
+                                  recent_change FROM series WHERE id = ?""", (replace_id,)).fetchone()
                     watched = dict(connection.execute(
                         'SELECT id, watched FROM episodes WHERE show_id = ?', (replace_id,)))
                     # Use the current watch flag; the metadata editor cannot
@@ -1245,8 +1251,7 @@ class LocalProvider:
                          runtime = ?,
                          status = ?,
                          tagline = ?,
-                         title = ?,
-                         notes = ?
+                         title = ?
                      WHERE id = ?;
                   """
             result = connection.cursor().execute(sql, (
@@ -1265,11 +1270,10 @@ class LocalProvider:
                 new.status,
                 new.tagline,
                 new.title,
-                old.notes,
                 old.id,
             ))
             connection.commit()
-            logging.debug(f'[db] Update movie {old.id}: {(new.backdrop_path, new.budget, ",".join(new.genres), new.manual, new.original_language.iso_name, new.original_title, new.overview, new.poster_path, new.release_date, new.revenue, new.runtime, new.status, new.tagline, new.title, old.notes, old.id)}')
+            logging.debug('[db] Updated movie %s', old.id)
         return result.lastrowid
 
     @staticmethod
