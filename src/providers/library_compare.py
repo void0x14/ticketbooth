@@ -13,11 +13,13 @@ from .title_source import from_library
 
 _MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 _MAX_TITLES = 10_000
+_MAX_CHILDREN = 50_000
 _KINDS = {'movies': 'movie', 'series': 'series'}
 _UPDATES = {
     ('movie', 'notes'): 'UPDATE movies SET notes = ? WHERE id = ?',
     ('movie', 'watched'): 'UPDATE movies SET watched = ? WHERE id = ?',
     ('series', 'notes'): 'UPDATE series SET notes = ? WHERE id = ?',
+    ('episode', 'watched'): 'UPDATE episodes SET watched = ? WHERE id = ? AND show_id = ?',
 }
 
 
@@ -70,6 +72,54 @@ def _titles(data):
             yield kind, identity, identifier, fields
 
 
+def _children(row, key):
+    children = row.get(key, [])
+    if not isinstance(children, list):
+        raise ValueError('Invalid series hierarchy')
+    return children
+
+
+def _child_id(row, seen):
+    identifier = row['id']
+    if (not isinstance(identifier, str) or not LIBRARY_ID.fullmatch(identifier)
+            or identifier in seen):
+        raise ValueError('Invalid or duplicate series child ID')
+    seen.add(identifier)
+    return identifier
+
+
+def _episodes(shows):
+    """Only trust provider IDs with consistent parents, never a display number."""
+    season_ids, episode_ids = set(), set()
+    for show in shows:
+        show_id = show['id']
+        tmdb = show['manual'] == 0 and from_library('series', show_id, False) is not None
+        numbers = set()
+        for season in _children(show, 'seasons'):
+            season_id = _child_id(season, season_ids)
+            number = season['number']
+            if type(number) is not int or number < 0 or number in numbers:
+                raise ValueError('Invalid or ambiguous season number')
+            numbers.add(number)
+            episodes = _children(season, 'episodes')
+            if len(season_ids) + len(episode_ids) + len(episodes) > _MAX_CHILDREN:
+                raise ValueError('Too many seasons or episodes to compare')
+            valid = (tmdb and str(season.get('show_id')) == show_id
+                     and season_id.isdecimal() and season_id != '0')
+            for episode in episodes:
+                identifier = _child_id(episode, episode_ids)
+                watched = episode['watched']
+                _check_flag(watched)
+                if (not valid or not identifier.isdecimal() or identifier == '0'
+                        or str(episode.get('show_id')) != show_id
+                        or type(episode.get('season_number')) is not int
+                        or episode['season_number'] != number or watched is None):
+                    yield 'episode', None, identifier, None
+                    continue
+                identity = ('tmdb_id', (show_id, season_id, identifier))
+                yield 'episode', identity, identifier, {'watched': watched}
+
+
 def _archive_titles(path, side):
     """Finish validating the snapshot before opening a live write transaction."""
     try:
@@ -79,7 +129,9 @@ def _archive_titles(path, side):
             data, version = read_manifest(archive, max_bytes=_MAX_MANIFEST_BYTES)
             if type(version) is not int:
                 raise ValueError('Invalid library version')
-        return list(_titles(data))
+        records = list(_titles(data))
+        records.extend(_episodes(data['series']))
+        return records
     except (OSError, BadZipFile, RuntimeError) as error:
         raise ValueError(f'Cannot open {side} library archive') from error
     except (UnicodeError, AttributeError, KeyError, TypeError) as error:
@@ -101,7 +153,7 @@ def _check_local_size(db):
 
 
 def _live_titles(db):
-    """Read the same fields and identity map as an export, not artwork or episodes."""
+    """Read just the fields and parent relationships needed for the comparison."""
     data = {'version': 2}
     titles = _check_local_size(db)
     for table, kind in _KINDS.items():
@@ -115,7 +167,25 @@ def _live_titles(db):
             if number > titles or table not in mapping or identifier in mapping[table]:
                 raise ValueError('Invalid local manual identity map')
             mapping[table][identifier] = uid
-    return list(_titles(data))
+    records = list(_titles(data))
+    count, = db.execute('SELECT (SELECT count(*) FROM seasons) + (SELECT count(*) FROM episodes)').fetchone()
+    if count > _MAX_CHILDREN:
+        raise ValueError('Too many seasons or episodes to compare')
+    shows = {show['id']: show for show in data['series']}
+    seasons = {}
+    for row in db.execute('SELECT id, number, show_id FROM seasons ORDER BY rowid'):
+        key = str(row['show_id']), row['number']
+        if key[0] not in shows or key in seasons:
+            raise ValueError('Missing or ambiguous local season parent')
+        seasons[key] = dict(row)
+        shows[key[0]].setdefault('seasons', []).append(seasons[key])
+    for row in db.execute('SELECT id, season_number, show_id, watched FROM episodes ORDER BY rowid'):
+        parent = seasons.get((str(row['show_id']), row['season_number']))
+        if parent is None:
+            raise ValueError('Missing local episode parent')
+        parent.setdefault('episodes', []).append(dict(row))
+    records.extend(_episodes(data['series']))
+    return records
 
 
 def _decision(base, local, incoming):
@@ -141,16 +211,22 @@ def _plan(base, local, incoming):
                 continue
             titles.setdefault((kind, identity), {})[side] = (identifier, fields)
 
-    compared = conflicts = 0
+    compared = episodes_compared = conflicts = 0
     changes = []
     updates = []
+    changed_shows = set()
     for (kind, (scheme, key)), records in sorted(titles.items()):
         ids = {side: record[0] for side, record in records.items()}
         title = {'kind': kind, scheme: key, 'ids': ids}
+        if kind == 'episode':
+            title['series_tmdb_id'], title['season_tmdb_id'], title['tmdb_id'] = key
         if len(records) != 3:
             unresolved.append(title | {'reason': 'missing_record'})
             continue
-        compared += 1
+        if kind == 'episode':
+            episodes_compared += 1
+        else:
+            compared += 1
         original, here, there = (records[side][1] for side in ('base', 'local', 'incoming'))
         decisions = {}
         for field, value in original.items():
@@ -160,17 +236,40 @@ def _plan(base, local, incoming):
                 if decision == 'conflict':
                     conflicts += 1
                 elif decision == 'incoming':
-                    updates.append((_UPDATES[kind, field], (there[field], ids['local'])))
+                    params = (there[field], ids['local'])
+                    if kind == 'episode':
+                        params += (title['series_tmdb_id'],)
+                        changed_shows.add(title['series_tmdb_id'])
+                    updates.append((_UPDATES[kind, field], params))
         if decisions:
             changes.append(title | {'fields': decisions})
-    report = {'compared': compared, 'conflicts': conflicts, 'changes': changes, 'unresolved': unresolved}
-    return report, updates
+    report = {'compared': compared, 'episodes_compared': episodes_compared,
+              'conflicts': conflicts, 'changes': changes, 'unresolved': unresolved}
+    return report, updates, changed_shows
+
+
+def _refresh_series(db, changed_shows):
+    """One pass over all receiving episodes, including unmatched local ones."""
+    rows = db.execute('SELECT show_id, min(watched IS 1) FROM episodes GROUP BY show_id')
+    for identifier, watched in rows:
+        if str(identifier) not in changed_shows:
+            continue
+        # Follow desktop completion behavior without copying notification settings.
+        result = db.execute('UPDATE series SET watched = ?, '
+                            'new_release = CASE WHEN ? THEN 0 ELSE new_release END, '
+                            'soon_release = CASE WHEN ? THEN 0 ELSE soon_release END WHERE id = ?',
+                            (watched, watched, watched, str(identifier)))
+        if result.rowcount != 1:
+            raise ValueError('Could not refresh local series')
+        changed_shows.remove(str(identifier))
+    if changed_shows:
+        raise ValueError('Missing local series progress')
 
 
 def compare_libraries(base: Path, local: Path, incoming: Path) -> dict:
     """Plan a merge without returning private values or changing any input."""
-    report, _ = _plan(_archive_titles(base, 'base'), _archive_titles(local, 'local'),
-                      _archive_titles(incoming, 'incoming'))
+    report, _, _ = _plan(_archive_titles(base, 'base'), _archive_titles(local, 'local'),
+                         _archive_titles(incoming, 'incoming'))
     return report
 
 
@@ -187,13 +286,15 @@ def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
             # Default sqlite3 decoding errors can echo part of a private note.
             db.text_factory = bytes.decode
             db.execute('BEGIN IMMEDIATE')
-            report, updates = _plan(original, _live_titles(db), other)
+            report, updates, changed_shows = _plan(original, _live_titles(db), other)
             if report['conflicts']:
                 db.rollback()
                 return report | {'applied': 0}
             for statement, params in updates:
                 if db.execute(statement, params).rowcount != 1:
                     raise ValueError('Could not update matching local title')
+            if changed_shows:
+                _refresh_series(db, changed_shows)
             if updates:
                 # Independent edits can exceed the limit together. Don't leave a
                 # library that this command can no longer read on the next run.

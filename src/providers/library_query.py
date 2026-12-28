@@ -93,9 +93,9 @@ def run_json_command(directory: Path, command: str, args: list[str]) -> int:
         parser.add_argument('kind', choices=_TABLES)
         parser.add_argument('id', help='ID from the library list or search')
     elif command in ('--compare-library', '--apply-library-edits'):
-        parser.description = ('Compare notes and movie watch state in three ZIPs without importing.'
+        parser.description = ('Compare notes and movie/TMDB episode watch state in three ZIPs without importing.'
                               if command == '--compare-library' else
-                              'Apply compatible notes and movie watch state to the current library. '
+                              'Apply compatible notes and movie/TMDB episode watch state to the current library. '
                               'Close Ticket Booth first. A conflict cancels all edits.')
         parser.add_argument('base', type=Path, help='last shared export')
         if command == '--compare-library':

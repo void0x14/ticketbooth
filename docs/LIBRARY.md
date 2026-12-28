@@ -75,20 +75,29 @@ The JSON report contains:
 - `compared`: number of titles matched across all three archives by kind
   and either `manual_uid` or `tmdb_id`. The `ids` map gives each archive's
   local number, which can differ across devices.
-- `changes`: decisions for movie and series notes and movie watch state
-  only. No note text is printed. Null and empty notes are distinct. Series
-  progress, episodes, artwork and other metadata are not compared.
+- `episodes_compared`: number of matching TMDB episodes. An episode must
+  have the same positive TMDB episode, season and series IDs in all three
+  snapshots. Season and episode numbers alone are never identities.
+- `changes`: decisions for movie and series notes, movie watch state and
+  matching TMDB episode watch state. An episode entry has `kind: "episode"`,
+  `tmdb_id`, `season_tmdb_id` and `series_tmdb_id`. No note text is printed.
+  Null and empty notes are distinct. The series watch flag itself, artwork
+  and other metadata are not compared.
 - `conflicts`: number of fields where both sides changed the base differently.
 - `unresolved`: records without a portable identity (`unknown_identity`,
   once per archive) or absent from at least one archive (`missing_record`).
   A missing record is **not** a deletion. Older manual records are never
-  matched by name or local number.
+  matched by name or local number. Manual episodes, even those belonging
+  to a series with a portable ID, cannot be matched. Episodes with unknown
+  progress, missing or inconsistent parent IDs or a changed parent are skipped.
+  Duplicate IDs and ambiguous season numbers invalidate the comparison.
 
 Status 0 means the report was produced, even if it contains conflicts or
 unresolved records. This is not a check that an entire archive can be
 imported. A missing or unreadable manifest returns a nonzero status. The
-comparison reads up to 16 MiB of manifest data and 10,000 titles per ZIP;
-larger manifests or title counts fail instead of returning a partial report.
+comparison reads up to 16 MiB of manifest data, 10,000 titles and 50,000
+seasons and episodes combined per ZIP. Exceeding a limit fails instead
+of returning a partial report.
 These limits do not apply to normal import or export.
 
 ## Apply compatible edits
@@ -105,24 +114,32 @@ both manifests first, then compares them with the current receiving library
 and applies edits in one SQLite transaction. It checks again even if you
 previewed the edits earlier. Neither ZIP is changed.
 
-For each movie or series note and each movie watch flag, the incoming value
-is written only when the local value still matches the base. Local-only and
-identical edits stay as they are. For example, a local note and a remote
+For each movie or series note, movie watch flag and matched TMDB episode
+watch flag, the incoming value is written only when the local value still
+matches the base. Local-only and identical edits stay as they are.
+For example, a local note and a remote
 movie watch change both survive. Repeating the same operation immediately
 applies zero fields.
 
+If the two devices watched different episodes, both edits survive. When
+an episode is updated, completion is recalculated from **all** episodes on
+the receiving device. An extra unwatched episode keeps the series open.
+Completion clears the local new and upcoming release flags, as in the
+desktop app. Partial progress leaves them alone. Notification preferences
+are never copied or changed.
+
 - **Status 0:** the JSON comparison report adds `applied`, the number of
-  fields written. Check `unresolved`: missing records and unknown identities
-  are skipped, never added or deleted. No series progress, episodes, artwork
-  or other metadata is copied.
+  incoming fields applied (not derived series updates). Check `unresolved`:
+  missing records and unknown identities are skipped, never added or
+  deleted. No artwork, episode metadata or incoming series total is copied.
 - **Status 3:** at least one field conflicts. The report identifies all such
   fields without printing notes. **Nothing is written**, including otherwise
   compatible fields; `applied` is zero. Reconcile the conflicting values on
   the devices before trying again.
 - **Status 1:** a read or write failed. The receiving library must already
   exist. The comparison limits above apply to each ZIP; the receiving
-  library is limited to 10,000 titles and 16 MiB of notes before and
-  after the operation. Exceeding either limit cancels the transaction.
+  library has the same record limits and a 16 MiB limit on notes before
+  and after the operation. Exceeding a limit cancels the transaction.
 
 ## Merge and archive format
 
