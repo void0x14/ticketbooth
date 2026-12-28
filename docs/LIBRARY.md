@@ -77,6 +77,41 @@ The local writer lock cannot coordinate separate devices. Keep conflict
 copies outside the live folder until you have compared backups. A missing
 library, different database identity or extra file in the library root
 blocks opening instead of silently creating a replacement.
+
+## Import from SeriesGuide
+
+Export **Movies** and **Shows** in SeriesGuide. In Ticket Booth choose
+**Import from SeriesGuide…** from the main menu, select one JSON file and
+confirm. Repeat for the other file. The regular **Import** action is still
+for Ticket Booth ZIPs. With the app closed, the same importer works without
+a display:
+
+    ticketbooth --import-seriesguide /path/to/seriesguide-movies.json
+    ticketbooth --import-seriesguide /path/to/seriesguide-shows.json
+
+Both paths import into the active library, not necessarily the default folder.
+A folder choice takes effect in the desktop app after restart. Both paths
+report how many movies, shows and episodes were added, watch
+marks and notes merged, and titles skipped. Back up first. Each file is a
+separate transaction. Only local regular JSON files up to 32 MiB are accepted.
+Conflicting identities, duplicate records or malformed input cancel that file,
+not a previous import.
+
+- All movies in the export enter the library. Collection and watchlist
+  membership are not separate lists in Ticket Booth. Only a watched flag
+  counts as watched; a skipped episode is not watched.
+- Matching TMDB IDs add progress without unwatching anything. Local metadata
+  and nonempty notes win. Shows can gain new seasons and episodes. A movie
+  and a show with the same numeric ID remain separate.
+- Use full [SeriesGuide exports](https://github.com/UweTrottmann/SeriesGuide/blob/dev/docs/backup-json-schema.md),
+  not Lists or minimal import templates. Ticket Booth does not guess by title
+  or convert TVDB or IMDb numbers to TMDB IDs. A legacy title, including a
+  show with unmapped children, is skipped as a unit rather than importing
+  incomplete watch progress.
+- The importer makes no network requests. New titles use placeholder artwork
+  until you refresh their metadata. Ratings, play counts, custom lists and
+  notification settings are not transferred.
+
 ## Import movies from Griffith
 
 In Griffith, choose **File → Export → CSV** or **XML** (the full list
@@ -302,3 +337,39 @@ instead has a manual title occupying an incoming TMDB number, the import
 stops without changing the library. TMDB numbers cannot be reassigned.
 
 This is an explicit snapshot transfer, not automatic two-way synchronization.
+
+## Sync watch history with Trakt
+
+Open **Preferences → Trakt → Sync Watch History**. Connecting is optional.
+Enter the public client ID from [your Trakt app](https://app.trakt.tv/settings/apps)
+and approve the displayed device code on Trakt. Never enter a client secret or
+Trakt password here. The token lives only in this dialog; closing it stops
+polling and forgets the token. Manage linked apps on Trakt to revoke access.
+
+Review the comparison and choose a direction:
+
+- **Mark watched here** adds watches for matching films and episodes in
+  Ticket Booth in one transaction. No data goes to your Trakt history.
+- **Send to Trakt** adds up to 100 listed watches per confirmation. Only
+  media IDs and an unknown watch date are submitted. Trakt can automatically
+  remove watched items from its watchlist. Refresh to review the next batch.
+
+Both actions recheck the comparison first. Repeated plays count once; the app
+doesn't copy dates, ratings, notes or lists, undo watches, or create titles.
+Episodes must match on TMDB episode and series IDs, season and episode number.
+Manual entries and conflicts are skipped. If a remote play has no usable
+TMDB ID, uploads of that type are withheld to avoid duplicate plays.
+Episodes that have not yet aired are not synced in either direction.
+Trakt has no duplicate protection for simultaneous uploads from other devices.
+After an uncertain send, check Trakt before proceeding; there is no auto-retry.
+
+**Offline:** Open a local JSON array from the [Trakt API](https://developer.trakt.tv/)
+(`GET /users/me/history`, not a watchlist). This never contacts Trakt and
+only offers local changes. With the desktop app closed you can also run:
+
+```sh
+ticketbooth --trakt-history history.json          # preview
+ticketbooth --trakt-history history.json --apply  # add matched watches
+```
+
+History reads are limited to 250,000 plays, and local files to 32 MiB.

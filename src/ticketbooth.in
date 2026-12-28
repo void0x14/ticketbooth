@@ -42,9 +42,9 @@ gettext.install('ticketbooth', localedir)
 
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else None
-    transfer_commands = ('--export-library', '--import-library')
+    transfer_commands = ('--export-library', '--import-library', '--import-seriesguide')
     json_commands = ('--list-library', '--search-library', '--inspect-library',
-                     '--compare-library', '--apply-library-edits')
+                     '--compare-library', '--apply-library-edits', '--trakt-history')
     if command in transfer_commands + json_commands:
         from pathlib import Path
 
@@ -57,16 +57,26 @@ if __name__ == '__main__':
             if command == '--compare-library':
                 sys.exit(run_json_command(location.default, command, sys.argv[2:]))
         elif len(sys.argv) != 3:
-            sys.exit(f'Usage: ticketbooth {command} ARCHIVE.zip')
+            filename = 'EXPORT.json' if command == '--import-seriesguide' else 'ARCHIVE.zip'
+            sys.exit(f'Usage: ticketbooth {command} {filename}')
 
-        writable = command in ('--import-library', '--apply-library-edits')
+        writable = (command in ('--import-library', '--apply-library-edits', '--import-seriesguide')
+                    or (command == '--trakt-history' and '--apply' in sys.argv[2:]))
         try:
             with location.active(writable=writable) as directory:
                 if command in json_commands:
                     sys.exit(run_json_command(directory, command, sys.argv[2:]))
                 from src.providers.library_archive import export_library, import_library
 
-                if command == '--export-library':
+                if command == '--import-seriesguide':
+                    import json
+                    from dataclasses import asdict
+                    from src.providers.seriesguide import import_seriesguide
+
+                    summary = import_seriesguide(directory, Path(sys.argv[2]), '@prefix@',
+                                                 create_db=(directory == location.default))
+                    print(json.dumps(asdict(summary)))
+                elif command == '--export-library':
                     export_library(directory, Path(sys.argv[2]))
                 else:
                     import_library(directory, Path(sys.argv[2]), '@prefix@')

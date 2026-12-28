@@ -98,6 +98,7 @@ class EpisodeRow(Adw.PreferencesRow):
         self.show_controls = show_controls
         self.small_controls = small_controls
         self.available = available
+        self.air_date = episode.air_date if isinstance(episode, EpisodeModel) else None
 
     @Gtk.Template.Callback('_on_map')
     def _on_map(self, user_data: object | None) -> None:
@@ -113,11 +114,8 @@ class EpisodeRow(Adw.PreferencesRow):
         """
 
         if not self.editable and self.show_controls:
-            episode = local.get_episode_by_id(self.id)
-            if episode is not None:
-                self.watched = episode.watched
-                self._air_date_lbl.set_text(self._format_air_date(episode.air_date))
-                self._air_date_lbl.set_visible(True)
+            self._air_date_lbl.set_text(self._format_air_date(self.air_date))
+            self._air_date_lbl.set_visible(True)
 
         if self.small_controls:
             self._still_picture.set_visible(False)
@@ -125,6 +123,7 @@ class EpisodeRow(Adw.PreferencesRow):
             self._still_picture.set_file(Gio.File.new_for_uri(self.still_uri))
             
         self._title_lbl.set_text(f'{self.episode_number}. {self.title}')
+        self._runtime_lbl.set_visible(self.runtime > 0)
         self._runtime_lbl.set_text(self._format_runtime(self.runtime))
         self._runtime_lbl.set_visible(self.runtime > 0)
 
@@ -311,8 +310,9 @@ class EpisodeRow(Adw.PreferencesRow):
         if self.small_controls:
             self._watched_btn.set_icon_name(icon)
         else:
-            btn_content = Adw.ButtonContent()
-            btn_content.set_label(label)
-            btn_content.set_icon_name(icon)
-            self._watched_btn.set_child(btn_content)
+            if self._watched_btn.get_child() is None:
+                self._watched_btn.set_child(Adw.ButtonContent())
+            content = self._watched_btn.get_child()
+            content.set_label(label)
+            content.set_icon_name(icon)
 

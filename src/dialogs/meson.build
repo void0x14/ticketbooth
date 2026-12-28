@@ -12,6 +12,7 @@ sources = [
   'griffith_import.py',
   'add_tmdb_dialog.py',
   'edit_season_dialog.py',
+  'trakt_dialog.py',
   'nextcloud_dialog.py',
 ]
 

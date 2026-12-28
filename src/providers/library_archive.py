@@ -360,6 +360,7 @@ def import_library(directory: Path, source: Path, prefix: str, *, sync=None) -> 
                               library_schema.SEASONS, library_schema.EPISODES, library_schema.EPISODE_AIR_DATES):
                 db.execute(statement)
             library_schema.prepare_library(db)
+            library_schema.prepare_series_indexes(db)
             _check_destination_identities(db, identities, groups)
             if sync is not None:
                 # A sync applies the approved edits and inserts new titles in

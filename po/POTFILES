@@ -12,6 +12,9 @@ src/dialogs/griffith_import.py
 src/providers/griffith.py
 src/dialogs/add_tmdb_dialog.py
 src/dialogs/edit_season_dialog.py
+src/dialogs/trakt_dialog.py
+src/providers/trakt_client.py
+src/providers/trakt_sync.py
 src/dialogs/nextcloud_dialog.py
 
 src/pages/details_page.py

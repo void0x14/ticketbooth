@@ -21,7 +21,7 @@ def _message(window, title, body):
     dialog.present(window)
 
 
-def _run(window, title, work, done, error):
+def _run(window, title, work, done, error, release):
     """Keep file parsing and database work off GTK's main thread."""
     value = None
 
@@ -43,23 +43,26 @@ def _run(window, title, work, done, error):
             activity.error()
         activity.end()
         if not window.get_visible():
-            return
-        if success:
+            release()
+        elif success:
             done(value)
         else:
+            release()
             _message(window, _('Import failed'), error)
 
     BackgroundQueue.add(BackgroundActivity(ActivityType.ADD, title, run), on_done=complete)
 
 
-def _confirm(window, preview):
+def _confirm(window, preview, release):
     count = len(preview.movies)
     if not count:
+        release()
         _message(window, _('No New Movies'),
                  _('Already imported from Griffith: {count}').format(count=preview.skipped))
         return
 
     def report(added):
+        release()
         if added:
             LocalProvider.get_language_by_code.cache_clear()
             window.activate_action('win.refresh', None)
@@ -68,10 +71,12 @@ def _confirm(window, preview):
                      added=added, skipped=count + preview.skipped - added))
 
     def respond(dialog, response):
-        if response == 'import':
+        if response == 'import' and window.get_visible():
             _run(window, _('Importing Griffith movies'),
                  lambda: griffith.add(preview, shared.db, shared.PREFIX), report,
-                 _('Could not save the movies. No changes were made.'))
+                 _('Could not save the movies. No changes were made.'), release)
+        else:
+            release()
 
     sample = '\n'.join('• ' + ' '.join(movie.title.split())[:60] for movie in preview.movies[:3])
     body = _('New movies: {count}\nAlready imported: {skipped}').format(
@@ -88,10 +93,7 @@ def _confirm(window, preview):
     dialog.present(window)
 
 
-def choose_griffith_file(action, parameter):
-    window = Gio.Application.get_default().get_active_window()
-    if not window:
-        return
+def choose_griffith_file(window, release):
     error = _('Choose a full Griffith export (UTF-8 CSV or XML) or a Griffith SQLite backup (ZIP). '
               'Check the file for missing or invalid movie data. No changes were made.')
 
@@ -99,15 +101,18 @@ def choose_griffith_file(action, parameter):
         try:
             path = dialog.open_finish(result).get_path()
         except GLib.Error as exc:
+            release()
             if not exc.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
                 _message(window, _('Import failed'), error)
             return
-        if not path:
-            _message(window, _('Import failed'), error)
+        if not path or not window.get_visible():
+            release()
+            if not path:
+                _message(window, _('Import failed'), error)
             return
         _run(window, _('Reading Griffith movies'),
              lambda: griffith.preview(Path(path), shared.db),
-             lambda preview: _confirm(window, preview), error)
+             lambda preview: _confirm(window, preview, release), error, release)
 
     picker = Gtk.FileDialog.new()
     picker.set_title(_('Import from Griffith'))

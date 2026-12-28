@@ -157,6 +157,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._add_search_row(template)
         entry.set_text('')
 
+    @Gtk.Template.Callback()
+    def _on_trakt(self, row):
+        from .dialogs.trakt_dialog import TraktDialog
+
+        TraktDialog().present(self)
+
     def _add_search_row(self, template: str) -> None:
         row = Adw.ActionRow(title=search_host(template) or _('Invalid search link'),
                             subtitle=template, subtitle_lines=1, use_markup=False)

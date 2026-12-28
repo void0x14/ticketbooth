@@ -18,7 +18,6 @@ from ..background_queue import (ActivityType, BackgroundActivity,
                                 BackgroundQueue)
 from ..dialogs.add_manual_dialog import AddManualDialog
 from ..models.movie_model import MovieModel
-from ..models.season_model import SeasonModel
 from ..models.series_model import SeriesModel
 from ..providers.local_provider import LocalProvider as local
 from ..search_links import search_links
@@ -183,71 +182,9 @@ class DetailsView(Adw.NavigationPage):
             self._build_seasons_group()
 
     def _on_unmap(self, widget: Gtk.Widget) -> None:
-        """
-        Called when page is removed from screen (when back button is pressed).
-        
-        =============================================================================
-        MEMORY LEAK FIX
-        =============================================================================
-        
-        WHAT'S THE PROBLEM?
-        -------------------
-        - When user clicks on a series, SeriesModel is created
-        - SeriesModel contains SeasonModels
-        - SeasonModels contain EpisodeModels
-        - When user goes back, these objects stay in memory!
-        - Because self.content still holds "references" to them
-        
-        WHAT'S THE SOLUTION?
-        --------------------
-        - By setting references to None, we allow Python Garbage Collector
-          to clean these objects
-        - self.content = None → GC: "No one is using this object anymore, I can delete it!"
-        
-        WHAT IS A REFERENCE?
-        --------------------
-        - Reference = An "arrow" or "address" pointing to an object
-        - In Python, every variable is actually a reference
-        - GC cleans up objects with no remaining references
-        
-        =============================================================================
-        
-        Args:
-            widget (Gtk.Widget): This page widget (DetailsView)
-        
-        Returns:
-            None
-        """
-        
-        # Check if content exists
-        # hasattr: Asks "Does this object have this attribute?"
-        if hasattr(self, 'content') and self.content is not None:
-            
-            # If content is a SeriesModel (TV series)
-            if type(self.content) is SeriesModel:
-                
-                # Check if seasons exist
-                if hasattr(self.content, 'seasons') and self.content.seasons is not None:
-                    
-                    # Clear episode references for each season
-                    # This nested loop: First iterate seasons, then clear each season's episodes
-                    for season in self.content.seasons:
-                        if hasattr(season, 'episodes') and season.episodes is not None:
-                            # Set episode list to None
-                            # This removes references to EpisodeModels
-                            season.episodes = None
-                    
-                    # Set season list to None
-                    # This removes references to SeasonModels
-                    self.content.seasons = None
-            
-            # Set main content reference to None
-            # This removes reference to SeriesModel or MovieModel
-            # Python GC can now clean all these objects!
-            self.content = None
-            
-            # Log message: Indicate cleanup was done
-            logging.debug('[memory] Content references cleared for garbage collection')
+        # Reading season.episodes here would load even the unopened seasons.
+        self._episode_rows = {}
+        self.content = None
 
     def _populate_data(self) -> None:
         """
@@ -323,7 +260,8 @@ class DetailsView(Adw.NavigationPage):
                     self._format_runtime(self.content.runtime))
                 self._chip2_lbl.set_tooltip_text(_("Runtime of Movie"))
 
-            if not self.content.manual and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now():
+            if (not self.content.manual and self.content.release_date
+                    and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now()):
                 self._notify_group.set_visible(True)
                 self._notify_group.set_active(
                     0 if local.get_notification_list_status(self.content.id, movie=True) else 1)
@@ -403,7 +341,8 @@ class DetailsView(Adw.NavigationPage):
         list_box = self._seasons_group.get_first_child().get_last_child().get_first_child()
         list_box.remove_all()
 
-        self._episode_rows = []
+        self._episode_rows = {}
+        states = local.season_watch_states(self.content.id)
 
         for season in self.content.seasons:
             season_row = Adw.ExpanderRow(title=season.title,
@@ -423,33 +362,36 @@ class DetailsView(Adw.NavigationPage):
             button = Gtk.Button(valign=Gtk.Align.CENTER)
             if not self.mobile:
                 button.set_child(Adw.ButtonContent())
-            self._update_season_watch_button(button, season)
+            self._set_season_button(button, states.get(season.number, (0, 0, 0)))
             season_row.add_suffix(button)
-
-            available_ids = {episode.id for episode in self.content.released_episodes(season)}
-            rows = []
-            for episode in season.episodes:
-                row = EpisodeRow(episode, small_controls=self.mobile,
-                                 available=episode.id in available_ids)
-                row.connect('watched-clicked', self._on_episode_watch_clicked, button, season.number)
-                row.add_css_class("groupcolor")
-                season_row.add_row(row)
-                rows.append(row)
-
             self._seasons_group.add(season_row)
-            self._episode_rows.append((season, rows))
-            button.connect('clicked', self._on_season_watched_clicked, season.number, rows)
 
-    def _update_season_watch_button(self, button, season: SeasonModel) -> None:
-        released = self.content.released_episodes(season)
+            season_row.connect('notify::expanded', self._on_season_expanded, season.number, button)
+            button.connect('clicked', self._on_season_watched_clicked, season.number)
+
+    def _on_season_expanded(self, expander, _pspec, number: int, button) -> None:
+        if not expander.get_expanded() or button in self._episode_rows or self.content is None:
+            return
+        # A collapsed season may have changed since a previous layout was built.
+        episodes = local.get_season_episodes(self.content.id, number)
+        available = {ep.id for ep in self.content.released_episodes(number, episodes)}
+        rows = self._episode_rows[button] = []
+        for episode in episodes:
+            row = EpisodeRow(episode, small_controls=self.mobile, available=episode.id in available)
+            row.connect('watched-clicked', self._on_episode_watch_clicked, button)
+            row.add_css_class('groupcolor')
+            expander.add_row(row)
+            rows.append(row)
+
+    def _set_season_button(self, button: Gtk.Button, state: tuple[int, int, int]) -> None:
+        total, released, seen = state
         if not released:
             label, icon = _('Not Yet Aired'), 'hourglass-symbolic'
-        elif all(episode.watched for episode in released):
-            label = _('Watched') if len(released) == len(season.episodes) else _('Up to Date')
+        elif seen == released:
+            label = _('Watched') if released == total else _('Up to Date')
             icon = 'check-plain'
         else:
             label, icon = _('Mark as Watched'), 'watchlist'
-
         button.set_sensitive(bool(released))
         button.set_tooltip_text(label)
         if self.mobile:
@@ -458,34 +400,22 @@ class DetailsView(Adw.NavigationPage):
             button.get_child().set_label(label)
             button.get_child().set_icon_name(icon)
 
-    def _reload_watch_season(self, number: int) -> SeasonModel | None:
-        current = local.get_series_by_id(self.content.id)
-        if current is None:
-            return None
-        self.content = current
-        return next((season for season in current.seasons if season.number == number), None)
-
-    def _on_episode_watch_clicked(self, row, button, number: int) -> None:
-        season = self._reload_watch_season(number)
-        if season is not None:
-            self._update_season_watch_button(button, season)
+    def _on_episode_watch_clicked(self, row, button) -> None:
+        rows = self._episode_rows[button]
+        available = [ep for ep in rows if ep.available]
+        self._set_season_button(button, (len(rows), len(available), sum(ep.watched for ep in available)))
         self.activate_action('win.refresh', None)
 
-    def _on_season_watched_clicked(self, button, number: int, rows: list[EpisodeRow]) -> None:
-        season = self._reload_watch_season(number)
-        if season is None:
+    def _on_season_watched_clicked(self, button, number: int) -> None:
+        control = button if self.mobile else button.get_child()
+        watched = control.get_icon_name() == 'watchlist'
+        if not local.mark_watched_season(self.content.id, number, watched):
             return
-        released = self.content.released_episodes(season)
-        if not released:
-            return
-        local.mark_watched_season(self.content.id, number, not all(ep.watched for ep in released))
-        season = self._reload_watch_season(number)
-        if season is not None:
-            self._update_season_watch_button(button, season)
-            available = {ep.id: ep.watched for ep in self.content.released_episodes(season)}
-            for row in rows:
-                row.available = row.id in available
-                row.set_watched_btn(available.get(row.id, False))
+        state = local.season_watch_states(self.content.id).get(number, (0, 0, 0))
+        self._set_season_button(button, state)
+        for row in self._episode_rows.get(button, ()):
+            if row.available:
+                row.set_watched_btn(watched)
         self.activate_action('win.refresh', None)
 
     def _build_flow_box(self) -> None:
