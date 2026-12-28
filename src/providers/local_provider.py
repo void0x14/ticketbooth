@@ -819,6 +819,8 @@ class LocalProvider:
             result = connection.cursor().execute(sql).fetchone()
             return result[0] if result else 0
 
+    @staticmethod
+    def mark_watched_movie(id: str, watched: bool) -> int | None:
         """
         Sets the watched flag on the movie with the provided id.
 
