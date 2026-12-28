@@ -86,6 +86,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 			<default>''</default>
 			<summary>Search query</summary>
 		</key>
+		<key name="search-links" type="as">
+			<default>[]</default>
+			<summary>HTTPS templates for searching by title in a browser</summary>
+		</key>
 
 
 		<!-- Settings -->

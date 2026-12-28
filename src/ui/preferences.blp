@@ -17,7 +17,7 @@ template $PreferencesDialog: Adw.PreferencesDialog {
 
     Adw.PreferencesGroup _download_group {
       title: C_("preferences", "Optional Download");
-      description: C_("preferences", "For a complete experience, a download of 15 KB is required. The initial setup could not retrieve the data automatically and thus offline mode has been activated. It will remain active until the setup is completed.");
+      description: C_("preferences", "Download the optional TMDB language list to complete online setup. You can keep using your library offline.");
 
       Adw.ActionRow _download_row {
         // TRANSLATORS: When clicked, it completes the initial setup by downloading the optional data.
@@ -80,6 +80,19 @@ template $PreferencesDialog: Adw.PreferencesDialog {
         }
 
         changed => $_on_own_key_changed();
+      }
+    }
+
+    Adw.PreferencesGroup _search_links_group {
+      title: _("Search Links");
+      // TRANSLATORS: Keep the literal URL and {title} placeholder unchanged.
+      description: _("Add an HTTPS search URL such as https://www.imdb.com/find/?q={title}. A title is shared only when you open its link in your browser.");
+
+      Adw.EntryRow {
+        title: _("Search URL");
+        input-purpose: url;
+        show-apply-button: true;
+        apply => $_on_add_search_link();
       }
     }
 

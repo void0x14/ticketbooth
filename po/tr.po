@@ -549,6 +549,46 @@ msgstr "Ekle"
 msgid "Additional Information"
 msgstr "Ek Bilgi"
 
+#: src/ui/preferences.blp src/ui/pages/details_page.blp
+msgid "Search Links"
+msgstr "Arama Bağlantıları"
+
+#: src/ui/preferences.blp
+msgid "Add an HTTPS search URL such as https://www.imdb.com/find/?q={title}. A title is shared only when you open its link in your browser."
+msgstr "https://www.imdb.com/find/?q={title} gibi bir HTTPS arama adresi ekleyin. Başlık yalnızca bağlantıyı tarayıcınızda açtığınızda paylaşılır."
+
+#: src/ui/preferences.blp
+msgid "Search URL"
+msgstr "Arama adresi"
+
+#: src/preferences.py
+msgid "Use HTTPS with {title} in a query value."
+msgstr "HTTPS kullanın ve arama değerine {title} yazın."
+
+#: src/preferences.py
+msgid "A search link for this site already exists."
+msgstr "Bu site için zaten bir arama bağlantısı var."
+
+#: src/preferences.py
+msgid "Invalid search link"
+msgstr "Geçersiz arama bağlantısı"
+
+#: src/preferences.py
+msgid "Remove search link"
+msgstr "Arama bağlantısını kaldır"
+
+#: src/preferences.py
+msgid "Could not save search links."
+msgstr "Arama bağlantıları kaydedilemedi."
+
+#: src/main.py
+msgid "Print search links without opening a browser"
+msgstr "Tarayıcı açmadan arama bağlantılarını yazdır"
+
+#: src/main.py
+msgid "Provide a title without other actions."
+msgstr "Başka işlem seçmeden bir başlık girin."
+
 #: src/ui/dialogs/add_manual.blp:198
 msgid "Budget (US$)"
 msgstr "Budget (ABD Doları)"
@@ -760,16 +800,9 @@ msgid "Optional Download"
 msgstr "İsteğe Bağlı İndirme"
 
 #: src/ui/preferences.blp:19
-#, fuzzy
 msgctxt "preferences"
-msgid ""
-"For a complete experience, a download of 15 KB is required. The initial "
-"setup could not retrieve the data automatically and thus offline mode has "
-"been activated. It will remain active until the setup is completed."
-msgstr ""
-"Tam deneyim için 15 KB'lık bir indirme gerekli. İlk kurulum verileri "
-"kendiliğinden alamadı ve bu nedenle çevrim dışı kip etkinleştirildi. Bu kip, "
-"kurulum tamamlanana kadar etkin olacak."
+msgid "Download the optional TMDB language list to complete online setup. You can keep using your library offline."
+msgstr "Çevrimiçi kurulumu tamamlamak için isteğe bağlı TMDB dil listesini indirin. Kütüphanenizi çevrimdışı kullanmaya devam edebilirsiniz."
 
 #. TRANSLATORS: When clicked, it completes the initial setup by downloading the optional data.
 #: src/ui/preferences.blp:23

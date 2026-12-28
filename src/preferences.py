@@ -15,6 +15,7 @@ from .background_queue import ActivityType, BackgroundActivity, BackgroundQueue
 from .providers import images
 from .providers.local_provider import LocalProvider as local
 from .providers.tmdb_provider import TMDBProvider as tmdb
+from .search_links import search_host
 
 
 @Gtk.Template(resource_path=shared.PREFIX + '/ui/preferences.ui')
@@ -36,6 +37,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
     _exit_cache_switch = Gtk.Template.Child()
     _cache_row = Gtk.Template.Child()
     _data_row = Gtk.Template.Child()
+    _search_links_group = Gtk.Template.Child()
 
     def __init__(self):
         super().__init__()
@@ -68,6 +70,44 @@ class PreferencesDialog(Adw.PreferencesDialog):
             'notify::active', self._on_use_own_key_switch_activated)
         self._exit_cache_switch.connect('notify::active', lambda pspec, user_data: logging.debug(
             f'Toggled clear cache on exit: {self._exit_cache_switch.get_active()}'))
+        for template in shared.schema.get_strv('search-links'):
+            self._add_search_row(template)
+
+    @Gtk.Template.Callback()
+    def _on_add_search_link(self, entry: Adw.EntryRow) -> None:
+        template = entry.get_text().strip()
+        host = search_host(template)
+        if not host:
+            self.add_toast(Adw.Toast.new(_('Use HTTPS with {title} in a query value.')))
+            return
+        templates = shared.schema.get_strv('search-links')
+        if any(search_host(item) == host for item in templates):
+            self.add_toast(Adw.Toast.new(_('A search link for this site already exists.')))
+            return
+        if not shared.schema.set_strv('search-links', [*templates, template]):
+            self.add_toast(Adw.Toast.new(_('Could not save search links.')))
+            return
+        self._add_search_row(template)
+        entry.set_text('')
+
+    def _add_search_row(self, template: str) -> None:
+        row = Adw.ActionRow(title=search_host(template) or _('Invalid search link'),
+                            subtitle=template, subtitle_lines=1, use_markup=False)
+        remove = Gtk.Button(icon_name='user-trash-symbolic', valign=Gtk.Align.CENTER,
+                            tooltip_text=_('Remove search link'))
+        remove.add_css_class('flat')
+        remove.connect('clicked', self._remove_search_link, row, template)
+        row.add_suffix(remove)
+        self._search_links_group.add(row)
+
+    def _remove_search_link(self, button, row, template: str) -> None:
+        templates = shared.schema.get_strv('search-links')
+        if template in templates:
+            templates.remove(template)
+        if not shared.schema.set_strv('search-links', templates):
+            self.add_toast(Adw.Toast.new(_('Could not save search links.')))
+            return
+        self._search_links_group.remove(row)
 
     @Gtk.Template.Callback('_on_map')
     def _on_map(self, user_data: object | None) -> None:

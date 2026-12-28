@@ -5,11 +5,9 @@
 
 pkgdatadir = join_paths(get_option('prefix'), get_option('datadir'), meson.project_name())
 moduledir = join_paths(pkgdatadir, 'src')
-gnome = import('gnome')
 
 # Compile resources
-blueprints = custom_target('blueprints',
-  input: files(
+blueprint_sources = files(
     'ui/gtk/help-overlay.blp',
     'ui/window.blp',
     'ui/about_dialog.blp',
@@ -36,21 +34,36 @@ blueprints = custom_target('blueprints',
     'ui/widgets/season_expander.blp',
     'ui/widgets/background_indicator.blp',
     'ui/widgets/background_activity_row.blp',
-  ),
-  output: '.',
-  command: [find_program('blueprint-compiler'), 'batch-compile', '@OUTPUT@', '@CURRENT_SOURCE_DIR@', '@INPUT@']
 )
 
-gnome.compile_resources('ticketbooth',
-  configure_file(
+blueprints = custom_target('blueprints',
+  input: blueprint_sources,
+  # A directory timestamp can change during Meson reconfiguration, masking
+  # edits to existing Blueprint sources. Track the compiler invocation instead.
+  output: 'blueprints.stamp',
+  capture: true,
+  command: [find_program('blueprint-compiler'), 'batch-compile', '@OUTDIR@', '@CURRENT_SOURCE_DIR@', '@INPUT@']
+)
+
+# The stamp can be empty on two successive runs. Rebuild the bundle on the
+# same pass as the .blp edit, not a later pass that notices new .ui files.
+custom_target('ticketbooth_gresource',
+  input: configure_file(
     input: 'ticketbooth.gresource.xml.in',
     output: 'ticketbooth.gresource.xml',
     configuration: conf
   ),
-  gresource_bundle: true,
+  output: 'ticketbooth.gresource',
+  depend_files: blueprint_sources,
+  depends: blueprints,
+  depfile: 'ticketbooth.gresource.d',
+  command: [
+    find_program('glib-compile-resources', native: true), '@INPUT@',
+    '--sourcedir', '@OUTDIR@', '--sourcedir', '@CURRENT_SOURCE_DIR@',
+    '--target', '@OUTPUT@', '--dependency-file', '@DEPFILE@',
+  ],
   install: true,
   install_dir: pkgdatadir,
-  dependencies: blueprints,
 )
 
 configure_file(
@@ -80,6 +93,7 @@ ticketbooth_sources = [
     configuration: conf
   ),
   'preferences.py',
+  'search_links.py',
   'background_queue.py',
 ]
 

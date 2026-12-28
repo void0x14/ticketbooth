@@ -67,7 +67,23 @@ class TicketboothApplication(Adw.Application):
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.add_main_option('add-manual', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              _('Add title manually'), None)
+        self.add_main_option('search-links', 0, GLib.OptionFlags.NONE, GLib.OptionArg.STRING,
+                             _('Print search links without opening a browser'), 'TITLE')
+        self.connect('handle-local-options', self._on_local_options)
         self.connect('startup', self._on_startup)
+
+    def _on_local_options(self, _app, options: GLib.VariantDict) -> int:
+        if not options.contains('search-links'):
+            return -1
+        from .search_links import search_links
+
+        title = options.lookup_value('search-links', None).get_string()
+        if not title.strip() or options.contains('add-manual'):
+            print(_('Provide a title without other actions.'), file=sys.stderr)
+            return 2
+        for _host, url in search_links(shared.schema.get_strv('search-links'), title):
+            print(url)
+        return 0
 
     def _on_startup(self, _app: Gio.Application) -> None:
         """Only the primary instance owns the session logs and window actions."""

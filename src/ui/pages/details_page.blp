@@ -57,6 +57,8 @@ template $DetailsView: Adw.NavigationPage {
                 _seasons_box.margin-end: 20;
                 _additional_info_box.margin-start: 20;
                 _additional_info_box.margin-end: 20;
+                _links_box.margin-start: 20;
+                _links_box.margin-end: 20;
                 _notes_box.margin-start: 20;
                 _notes_box.margin-end: 20;
               }
@@ -362,6 +364,24 @@ template $DetailsView: Adw.NavigationPage {
                     hexpand: true;
                     selection-mode: none;
                     max-children-per-line: 12;
+                  }
+                }
+
+                Box _links_box {
+                  visible: false;
+                  orientation: vertical;
+                  margin-top: 10;
+                  margin-start: 50;
+                  margin-end: 50;
+
+                  Label {
+                    label: _("Search Links");
+                    halign: start;
+                    styles ["title-2"]
+                  }
+
+                  Box _links {
+                    orientation: vertical;
                   }
                 }
 

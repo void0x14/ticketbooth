@@ -35,6 +35,8 @@ This project is not just a fork; it is a **Declaration of Sovereignty**. We are 
 
 > **"We do not build apps; we build ecosystems."**
 
+See the [implementation status](docs/ROADMAP.md) for what works today, what is still missing, and how to use [portable library archives](docs/LIBRARY.md) and [custom search links](docs/ROADMAP.md#search-links).
+
 ### 🌑 Phase 1: The Hardening (Current Focus)
 *Reforging the core to be unbreakable and autonomous.*
 

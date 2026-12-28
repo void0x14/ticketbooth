@@ -11,7 +11,7 @@ from gettext import ngettext
 from gettext import pgettext as C_
 from typing import List, Tuple
 
-from gi.repository import Adw, Gio, GObject, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 from PIL import Image, ImageStat
 
 from .. import shared  # type: ignore
@@ -24,6 +24,7 @@ from ..models.series_model import SeriesModel
 from ..models.episode_model import EpisodeModel
 from ..providers.local_provider import LocalProvider as local
 from ..providers.tmdb_provider import TMDBProvider as tmdb
+from ..search_links import search_links
 from ..widgets.episode_row import EpisodeRow
 from ..widgets.theme_switcher import ThemeSwitcher
 
@@ -76,6 +77,9 @@ class DetailsView(Adw.NavigationPage):
     _seasons_box = Gtk.Template.Child()
     _seasons_group = Gtk.Template.Child()
     _additional_info_box = Gtk.Template.Child()
+    _links_box = Gtk.Template.Child()
+    _links = Gtk.Template.Child()
+    link_templates = GObject.Property(type=GLib.strv_get_type())
     _flow_box = Gtk.Template.Child()
     _loading_lbl = Gtk.Template.Child()
     _notes_save_btn = Gtk.Template.Child()
@@ -364,11 +368,29 @@ class DetailsView(Adw.NavigationPage):
             self._build_seasons_group()
 
         self._build_flow_box()
+        self.connect('notify::link-templates', self._refresh_links)
+        shared.schema.bind('search-links', self, 'link-templates', Gio.SettingsBindFlags.GET)
+        shared.schema.bind('offline-mode', self._links_box, 'sensitive',
+                           Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         self._notes_textview.get_buffer().set_text(self.content.notes)  # type: ignore
         self._notes_textview.get_buffer().connect(
             'changed', self._on_notes_textview_changed)
 
         self._view_stack.set_visible_child_name('filled')
+
+    def _refresh_links(self, _page, _spec) -> None:
+        if self.content is None:
+            return
+        while child := self._links.get_first_child():
+            self._links.remove(child)
+        for host, url in search_links(self.link_templates, self.content.title):
+            link = Gtk.LinkButton.new_with_label(url, host)
+            link.set_halign(Gtk.Align.START)
+            link.set_tooltip_text(url)
+            link.get_child().set_wrap(True)
+            link.get_child().set_wrap_mode(Pango.WrapMode.CHAR)
+            self._links.append(link)
+        self._links_box.set_visible(self._links.get_first_child() is not None)
 
     def _build_seasons_group(self) -> None:
         """
