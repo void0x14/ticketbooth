@@ -8,7 +8,7 @@ measurement. A working part does not close the whole goal.
 | --- | --- | --- | --- |
 | 1 | Sovereign Dependency Doctrine | Direct HTTP uses Python's standard library. The Flatpak build pins the Pillow source by digest. | Pillow and the GNOME runtime are still external dependencies. |
 | 1 | Surgical Logic | Bounded metadata and image reads, cached artwork and background workers. | Measure memory and latency on large libraries before making performance claims. |
-| 1 | UI/Logic Decoupling | [Archive operations](LIBRARY.md) and their schema run without GTK. | Models and many view operations still use GObject and GSettings. |
+| 1 | UI/Logic Decoupling | [Archive operations and read-only library queries](LIBRARY.md) run without GTK. | Models and many view operations still use GObject and GSettings. |
 | 1 | Details navigation | Movie and series details use one header. Back restores the source view. | Implemented for the desktop client. |
 | 2 | Custom API Engine | A direct [TMDB client](../src/providers/tmdb_provider.py) handles searches, titles, episodes, languages and images. | No general API for additional metadata providers. |
 | 2 | Smart Routing | Offline mode and cached artwork reduce network dependence. | No alternative-source selection or failover. |

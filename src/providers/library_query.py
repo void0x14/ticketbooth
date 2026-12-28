@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Read local watchlists without loading the desktop or a metadata provider."""
+
+import argparse
+import json
+import sqlite3
+import sys
+import unicodedata
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+
+_TABLES = {'movie': 'movies', 'series': 'series'}
+_SUMMARY = 'id, title, original_title, release_date, watched, manual'
+_DETAILS = 'add_date, overview, original_language, genres, status, notes'
+
+
+@contextmanager
+def _open_library(directory: Path):
+    database = directory / 'data.db'
+    if not database.is_file():
+        if (directory.parent / 'data.db').is_file():
+            raise FileNotFoundError('Open Ticket Booth to migrate the legacy library')
+        raise FileNotFoundError('No Ticket Booth library. Open the app or import a library first.')
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN')
+        yield db
+
+
+def _fold(text):
+    return ''.join(c for c in unicodedata.normalize('NFKD', (text or '').casefold())
+                   if not unicodedata.combining(c))
+
+
+def _title(row):
+    return dict(row) | {'watched': bool(row['watched']), 'manual': bool(row['manual'])}
+
+
+def list_library(directory: Path, query: str | None = None) -> list[dict]:
+    """Return summaries ordered by title; filter by either title when given."""
+    term = _fold(query.strip()) if query is not None else None
+    if term == '':
+        raise ValueError('Search needs a nonempty title')
+    with _open_library(directory) as db:
+        rows = db.execute(
+            f"SELECT 'movie' AS kind, {_SUMMARY} FROM movies "
+            f"UNION ALL SELECT 'series' AS kind, {_SUMMARY} FROM series")
+        return sorted((_title(row) for row in rows if term is None
+                       or term in _fold(row['title']) or term in _fold(row['original_title'])),
+                      key=lambda row: (_fold(row['title']), row['kind'], row['id']))
+
+
+def inspect_library(directory: Path, kind: str, identifier: str) -> dict:
+    """Return one title's details, including watch progress for every episode."""
+    table = _TABLES[kind]
+    extra = 'runtime' if kind == 'movie' else 'seasons_number, episodes_number'
+    with _open_library(directory) as db:
+        row = db.execute(
+            f'SELECT ? AS kind, {_SUMMARY}, {_DETAILS}, {extra} FROM {table} WHERE id = ?',
+            (kind, identifier)).fetchone()
+        if row is None:
+            raise ValueError(f'No {kind} with ID {identifier!r}')
+        title = _title(row)
+        if kind == 'series':
+            episodes_by_season = {}
+            for record in db.execute(
+                    'SELECT id, number, season_number, title, runtime, watched FROM episodes '
+                    'WHERE show_id = ? ORDER BY number, id', (identifier,)):
+                episode = dict(record)
+                number = episode.pop('season_number')
+                episode['watched'] = bool(episode['watched'])
+                episodes_by_season.setdefault(number, []).append(episode)
+            title['seasons'] = [
+                dict(season) | {'episodes': episodes_by_season.get(season['number'], [])}
+                for season in db.execute(
+                    'SELECT id, number, title, overview, episodes_number FROM seasons '
+                    'WHERE show_id = ? ORDER BY number, id', (identifier,))
+            ]
+        return title
+
+
+def run_query(directory: Path, command: str, args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog=f'ticketbooth {command}')
+    if command == '--search-library':
+        parser.add_argument('query', help='part of a title or original title')
+    elif command == '--inspect-library':
+        parser.add_argument('kind', choices=_TABLES)
+        parser.add_argument('id', help='ID from the library list or search')
+    options = parser.parse_args(args)
+    try:
+        if command == '--inspect-library':
+            result = inspect_library(directory, options.kind, options.id)
+        else:
+            result = list_library(directory, getattr(options, 'query', None))
+    except (OSError, sqlite3.Error, ValueError) as error:
+        parser.exit(1, f'ticketbooth: {error}\n')
+    sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False) + '\n').encode('utf-8'))
+    return 0

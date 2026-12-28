@@ -37,15 +37,24 @@ locale.textdomain('ticketbooth')
 gettext.install('ticketbooth', localedir)
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] in ('--export-library', '--import-library'):
+    command = sys.argv[1] if len(sys.argv) > 1 else None
+    transfer_commands = ('--export-library', '--import-library')
+    query_commands = ('--list-library', '--search-library', '--inspect-library')
+    if command in transfer_commands + query_commands:
         from pathlib import Path
+
+        directory = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share') / '@app_id@'
+        if command in query_commands:
+            from src.providers.library_query import run_query
+
+            sys.exit(run_query(directory, command, sys.argv[2:]))
+
         from src.providers.library_archive import export_library, import_library
 
         if len(sys.argv) != 3:
-            sys.exit(f'Usage: ticketbooth {sys.argv[1]} ARCHIVE.zip')
-        directory = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share') / '@app_id@'
+            sys.exit(f'Usage: ticketbooth {command} ARCHIVE.zip')
         try:
-            if sys.argv[1] == '--export-library':
+            if command == '--export-library':
                 export_library(directory, Path(sys.argv[2]))
             else:
                 import_library(directory, Path(sys.argv[2]), '@prefix@')

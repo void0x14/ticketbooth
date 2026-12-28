@@ -486,7 +486,8 @@ class LocalProvider:
         return result.lastrowid
 
     @staticmethod
-    def add_series(id: int = 0, serie: SeriesModel | None = None) -> int | None:
+    def add_series(id: int = 0, serie: SeriesModel | None = None, *,
+                   replace_id: str | None = None) -> int | None:
         """
         Inserts a tv series in the series table, querying the data from TMDB if only id is provided.
 
@@ -494,13 +495,15 @@ class LocalProvider:
             id (int): tmdb id to query
             serie (SeriesModel or None): tv series to add
 
+            replace_id (str or None): replace a previous local series atomically.
+
         Returns:
             int or None containing the id of the last inserted row
         """
 
         if not serie:
             serie = SeriesModel(tmdb.get_serie(id))
-        return LocalProvider._save_series(serie)
+        return LocalProvider._save_series(serie, replace_id=replace_id)
 
     @staticmethod
     def _save_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:

@@ -458,9 +458,8 @@ class AddManualDialog(Adw.Dialog):
                                    seasons_number=len(seasons),
                                    last_episode_number=0,
                                    seasons=seasons))
-        if old:
-            local.delete_series(old.id)
-        local.add_series(serie=serie)
+        # Preserve the old series and artwork until the replacement commits.
+        local.add_series(serie=serie, replace_id=old.id if old else None)
         return serie
 
     def _increment_manual_id(self, id: str, amount: int = 1) -> str:

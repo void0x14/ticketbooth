@@ -7,8 +7,8 @@ watch history in clear text. Ticket Booth does not send it to a service.
 
 ## Without a display
 
-The installed launcher has two commands. Both use the same transfer code as
-the app, without initializing GTK, settings, TMDB or the desktop session.
+The installed launcher uses the same transfer code as the app, without
+initializing GTK, settings, TMDB or the desktop session.
 Close the app before a command-line import so it reloads the new state.
 
     ticketbooth --export-library /path/to/library.zip
@@ -24,6 +24,25 @@ The regular and development builds use their own app IDs below XDG_DATA_HOME.
 An import initializes an empty destination if necessary. If a pre-migration
 database exists, open the app once to migrate it. A successful command exits
 with status 0. Failures print the cause to standard error and return nonzero.
+
+## Read the watchlist without opening it
+
+    ticketbooth --list-library
+    ticketbooth --search-library "izmir"
+    ticketbooth --inspect-library series M-1
+
+These commands read an existing library without writing to it or connecting
+to any service. List and search print a UTF-8 JSON array, sorted by title.
+Search matches part of a title or original title, ignoring case and accents.
+Inspect prints one JSON object with the title's notes and, for a series, its
+seasons and each episode's watch state. Use the kind and ID from a list or
+search result to identify a title; a movie and series can share the same ID.
+
+    ticketbooth --list-library | jq -r '.[] | select(.watched | not) | .title'
+
+No matches give an empty array. A missing library or title reports an error
+on standard error and exits nonzero. The JSON does not include artwork
+paths, logs, or credentials. Inspect can include private notes.
 
 ## Merge and archive format
 
