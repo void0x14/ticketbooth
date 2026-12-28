@@ -25,9 +25,11 @@ and count to apply; **Compare Again** lets you review the other direction.
 
 Sync only adds titles. It never removes them, updates existing entries or
 copies watch history. Removing a title on one side may offer it again in the
-next comparison. Stopping leaves completed additions in place. If a request
-fails, compare again before retrying: TMDB may have accepted a change even
-when its response didn't arrive.
+next comparison. Before each addition to TMDB, Ticket Booth checks that the
+approved local entry is still present and unwatched. Changed or removed entries
+are skipped and listed in the result. Stopping leaves confirmed additions in
+place. If a request fails, compare again before retrying: TMDB may have
+accepted a change even when its response didn't arrive.
 
 The connection is kept in memory for this dialog only. Closing the dialog
 requests sign-out from TMDB. If interrupted, revoke access in TMDB's settings.

@@ -202,32 +202,48 @@ class WatchlistDialog(Adw.Dialog):
             self._status.set_text(message)
 
     def _sync(self, chosen):
-        # Re-check before the first write. Never apply unreviewed additions.
+        # Refresh the remote lists once. The provider rechecks each outgoing
+        # title against the approved local snapshot immediately before sending.
+        skipped = []
+        confirmed = 0
         try:
             pending = set(self._account.preview(shared.db))
         except ConnectionError:
             if self._account.stop.is_set():
-                return _('Stopped. Confirmed additions: %d.') % 0
+                return _('Stopped. Confirmed additions: %d.') % confirmed, skipped
             raise
-        if not pending.issuperset(chosen):
-            return _('The lists changed. Review them again before adding titles.')
         for index, item in enumerate(chosen):
             if self._account.stop.is_set():
-                return _('Stopped. Confirmed additions: %d.') % index
+                return _('Stopped. Confirmed additions: %d.') % confirmed, skipped
             GLib.idle_add(self._progress, f'{index + 1} / {len(chosen)} · {item.title}')
             try:
-                self._account.add(item, LocalProvider.add_content)
+                if item not in pending or not self._account.add(item, shared.db, LocalProvider.add_content):
+                    skipped.append(item)
+                    continue
+                confirmed += 1
             except Exception:
                 # A network failure may hide a successful POST. Compare again
                 # instead of automatically repeating account writes.
-                return _('Confirmed additions: %(count)d. Could not confirm “%(title)s”.') % {
-                    'count': index, 'title': item.title}
-        return _('Confirmed additions: %d.') % len(chosen)
+                message = _('Confirmed additions: %(count)d. Could not confirm “%(title)s”.') % {
+                    'count': confirmed, 'title': item.title}
+                return message, skipped
+        return _('Confirmed additions: %d.') % confirmed, skipped
 
-    def _result(self, message):
+    def _result(self, result):
+        message, skipped = result
         if self._destination == 'local':
             self._window.activate_action('win.refresh', None)
-        self._screen(_label(message), _button(_('Compare Again'), self._compare, primary=True),
+        widgets = [_label(message)]
+        if skipped:
+            widgets.append(_label(_('Skipped after the lists changed: %d') % len(skipped)))
+            labels = []
+            for item in skipped:
+                kind = _('Movie') if item.source.kind == 'movie' else _('Series')
+                labels.append(f'{item.title} · {kind} · TMDB {item.source.external_id}')
+            widgets.append(Gtk.ScrolledWindow(
+                child=_label('\n'.join(labels)), min_content_height=64, max_content_height=220,
+                propagate_natural_height=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self._screen(*widgets, _button(_('Compare Again'), self._compare, primary=True),
                      _button(_('Close'), lambda button: self.close()))
 
     def _end(self, widget):

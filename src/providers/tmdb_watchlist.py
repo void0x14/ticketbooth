@@ -18,6 +18,18 @@ class Addition:
     source: TitleSource
     title: str
     destination: str
+    added_on: str | None = None
+
+
+def _outgoing(kind, key, title, manual, watched, added_on) -> Addition | None:
+    source = from_library(kind, key, manual=manual != 0)
+    if source and watched == 0:
+        return Addition(source, title or key, 'tmdb', added_on)
+    return None
+
+
+def _read_library(database: Path):
+    return closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True))
 
 
 class Watchlist:
@@ -121,20 +133,21 @@ class Watchlist:
         remote = self._remote()
         additions = []
         occupied = set()
-        with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-            for kind, key, title, manual, watched in db.execute(
-                    "SELECT 'movie', id, title, manual, watched FROM movies "
-                    "UNION ALL SELECT 'series', id, title, manual, watched FROM series"):
+        with _read_library(database) as db:
+            for kind, key, title, manual, watched, added_on in db.execute(
+                    "SELECT 'movie', id, title, manual, watched, add_date FROM movies "
+                    "UNION ALL SELECT 'series', id, title, manual, watched, add_date FROM series"):
                 # Even a manual row with a numeric key occupies its local slot.
                 occupied.add((kind, key))
-                source = from_library(kind, key, manual=manual != 0)
-                if source and source not in remote and watched == 0:
-                    additions.append(Addition(source, title or key, 'tmdb'))
+                item = _outgoing(kind, key, title, manual, watched, added_on)
+                if item and item.source not in remote:
+                    additions.append(item)
         additions.extend(Addition(source, title, 'local') for source, title in remote.items()
                          if (source.kind, source.library_id) not in occupied)
         return sorted(additions, key=lambda item: item.title.casefold())
 
-    def add(self, item: Addition, add_local: Callable):
+    def add(self, item: Addition, database: Path, add_local: Callable) -> bool:
+        """Return False when the approved local record is no longer eligible."""
         self._check()
         if not self._account or not self._session:
             raise ConnectionError('Not connected')
@@ -142,6 +155,15 @@ class Watchlist:
             if add_local(item.source) is None:
                 raise ValueError('Could not save title')
         elif item.destination == 'tmdb':
+            kind, key = item.source.kind, item.source.library_id
+            table = 'movies' if kind == 'movie' else 'series'
+            # Fresh, indexed read immediately before the outbound request. A
+            # long batch must not send a watched, removed or replaced title.
+            with _read_library(database) as db:
+                row = db.execute(f'SELECT title, manual, watched, add_date FROM {table} WHERE id = ?',
+                                 (key,)).fetchone()
+            if row is None or _outgoing(kind, key, *row) != item:
+                return False
             data = self._request(
                 f'account/{self._account}/watchlist', method='POST', session_id=self._session,
                 body={'media_type': 'movie' if item.source.kind == 'movie' else 'tv',
@@ -153,3 +175,4 @@ class Watchlist:
                 raise ConnectionError('Could not confirm addition')
         else:
             raise ValueError('Invalid destination')
+        return True

@@ -1475,8 +1475,9 @@ msgid "Stopping…"
 msgstr "Durduruluyor…"
 
 #: src/dialogs/watchlist_dialog.py
-msgid "The lists changed. Review them again before adding titles."
-msgstr "Listeler değişti. Eklemeden önce yeniden karşılaştırın."
+#, python-format
+msgid "Skipped after the lists changed: %d"
+msgstr "Listeler değiştiği için atlanan kayıt: %d"
 
 #: src/dialogs/watchlist_dialog.py
 #, python-format
