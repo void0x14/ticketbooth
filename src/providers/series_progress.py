@@ -10,8 +10,14 @@ _RUNNING = {'returning series', 'in production', 'planned', 'pilot'}
 
 
 def series_is_open(in_production, status, next_air_date, manual):
-    return bool(in_production or (not manual and
-                (next_air_date or (status or '').casefold() in _RUNNING)))
+    if in_production or (not manual and (status or '').casefold() in _RUNNING):
+        return True
+    if manual or not next_air_date:
+        return False
+    try:
+        return date.fromisoformat(next_air_date) >= date.today()
+    except (TypeError, ValueError):
+        return False
 
 
 def last_aired(number):
@@ -68,10 +74,13 @@ def refresh_progress(db, show_id, *, mark_notification_read=False):
 
 def _progress(meta, rows):
     episodes = aired_episodes(meta, rows)
-    caught_up = bool(episodes) and all(row[3] for row in episodes)
     latest = last_aired(meta[1])
     watched_latest = latest is not None and any(
         (season, episode) == latest and watched for _, season, episode, watched in episodes)
+    # A partial library response must not report completion while the known
+    # latest released episode is still missing from the local library.
+    caught_up = (bool(episodes) and all(row[3] for row in episodes)
+                 and (meta[0] or latest is None or watched_latest))
     return caught_up, watched_latest
 
 
