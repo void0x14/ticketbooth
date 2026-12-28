@@ -8,6 +8,7 @@ providersdir = join_paths(pkgdatadir, 'src/providers')
 
 sources = [
   '__init__.py',
+  'tmdb_client.py',
   'tmdb_provider.py',
   'images.py',
   'local_provider.py',

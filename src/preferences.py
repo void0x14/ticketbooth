@@ -66,8 +66,6 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
         self._offline_switch.connect('notify::active', lambda pspec, user_data: logging.debug(
             f'Toggled offline mode: {self._offline_switch.get_active()}'))
-        self._use_own_key_switch.connect(
-            'notify::active', self._on_use_own_key_switch_activated)
         self._exit_cache_switch.connect('notify::active', lambda pspec, user_data: logging.debug(
             f'Toggled clear cache on exit: {self._exit_cache_switch.get_active()}'))
         for template in shared.schema.get_strv('search-links'):
@@ -476,14 +474,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         if key != self._own_key_entryrow.get_text().strip() or not self._use_own_key_switch.get_active():
             return
         self._on_own_key_changed(None)
-        if task.exception() is not None:
+        if task.exception() is not None or not shared.schema.set_string('own-tmdb-key', key):
             self._own_key_entryrow.add_css_class('error')
             return
-        shared.schema.set_string('own-tmdb-key', key)
-        tmdb.set_key(key)
         self._own_key_entryrow.add_css_class('success')
-
-    def _on_use_own_key_switch_activated(self, row, pspec) -> None:
-        # A newly typed key is never used for requests before validation.
-        tmdb.set_key(shared.schema.get_string('own-tmdb-key')
-                     if row.get_active() else tmdb.get_builtin_key())
