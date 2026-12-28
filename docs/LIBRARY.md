@@ -193,3 +193,38 @@ instead has a manual title occupying an incoming TMDB number, the import
 stops without changing the library. TMDB numbers cannot be reassigned.
 
 This is an explicit snapshot transfer, not automatic two-way synchronization.
+
+## Sync watch history with Trakt
+
+Open **Preferences → Trakt → Sync Watch History**. Connecting is optional.
+Enter the public client ID from [your Trakt app](https://app.trakt.tv/settings/apps)
+and approve the displayed device code on Trakt. Never enter a client secret or
+Trakt password here. The token lives only in this dialog; closing it stops
+polling and forgets the token. Manage linked apps on Trakt to revoke access.
+
+Review the comparison and choose a direction:
+
+- **Mark watched here** adds watches for matching films and episodes in
+  Ticket Booth in one transaction. No data goes to your Trakt history.
+- **Send to Trakt** adds up to 100 listed watches per confirmation. Only
+  media IDs and an unknown watch date are submitted. Trakt can automatically
+  remove watched items from its watchlist. Refresh to review the next batch.
+
+Both actions recheck the comparison first. Repeated plays count once; the app
+doesn't copy dates, ratings, notes or lists, undo watches, or create titles.
+Episodes must match on TMDB episode and series IDs, season and episode number.
+Manual entries and conflicts are skipped. If a remote play has no usable
+TMDB ID, uploads of that type are withheld to avoid duplicate plays.
+Trakt has no duplicate protection for simultaneous uploads from other devices.
+After an uncertain send, check Trakt before proceeding; there is no auto-retry.
+
+**Offline:** Open a local JSON array from the [Trakt API](https://developer.trakt.tv/)
+(`GET /users/me/history`, not a watchlist). This never contacts Trakt and
+only offers local changes. With the desktop app closed you can also run:
+
+```sh
+ticketbooth --trakt-history history.json          # preview
+ticketbooth --trakt-history history.json --apply  # add matched watches
+```
+
+History reads are limited to 250,000 plays, and local files to 32 MiB.

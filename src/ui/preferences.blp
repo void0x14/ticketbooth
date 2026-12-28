@@ -83,6 +83,17 @@ template $PreferencesDialog: Adw.PreferencesDialog {
       }
     }
 
+    Adw.PreferencesGroup {
+      title: _("Trakt");
+      Adw.ActionRow {
+        title: _("Sync Watch History");
+        subtitle: _("Compare watched movies and episodes before making changes.");
+        activatable: true;
+        activated => $_on_trakt();
+        Image { icon-name: "right"; }
+      }
+    }
+
     Adw.PreferencesGroup _search_links_group {
       title: _("Search Links");
       // TRANSLATORS: Keep the literal URL and {title} placeholder unchanged.

@@ -87,7 +87,11 @@ def inspect_library(directory: Path, kind: str, identifier: str) -> dict:
 
 def run_json_command(directory: Path, command: str, args: list[str]) -> int:
     parser = argparse.ArgumentParser(prog=f'ticketbooth {command}')
-    if command == '--search-library':
+    if command == '--trakt-history':
+        parser.description = 'Preview Trakt API history JSON locally. Close the app before applying.'
+        parser.add_argument('history', type=Path)
+        parser.add_argument('--apply', action='store_true', help='Mark matched movies and episodes watched.')
+    elif command == '--search-library':
         parser.add_argument('query', help='part of a title or original title')
     elif command == '--inspect-library':
         parser.add_argument('kind', choices=_TABLES)
@@ -103,7 +107,16 @@ def run_json_command(directory: Path, command: str, args: list[str]) -> int:
         parser.add_argument('incoming', type=Path, help='export from the other device')
     options = parser.parse_args(args)
     try:
-        if command == '--compare-library':
+        if command == '--trakt-history':
+            from .trakt_sync import TraktError, preview, read_history, receive
+
+            try:
+                operation = receive if options.apply else preview
+                plan = operation(directory / 'data.db', read_history(options.history))
+                result = plan.report() | {'applied': len(plan.incoming) if options.apply else 0}
+            except TraktError as error:
+                parser.exit(1, f'ticketbooth: {error}\n')
+        elif command == '--compare-library':
             from .library_compare import compare_libraries
 
             result = compare_libraries(options.base, options.local, options.incoming)

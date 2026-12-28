@@ -10,6 +10,8 @@ sources = [
   '__init__.py',
   'title_source.py',
   'tmdb_client.py',
+  'trakt_client.py',
+  'trakt_sync.py',
   'tmdb_provider.py',
   'images.py',
   'local_provider.py',
