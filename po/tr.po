@@ -972,7 +972,7 @@ msgstr "Güncellenen: %(updated)d · TMDB’de bulunamayan: %(missing)d"
 
 #: src/views/db_update_view.py
 msgid "Metadata could not be refreshed for missing titles. Their saved data is unchanged."
-msgstr "Bulunamayan içeriklerin bilgileri yenilenemedi. Kitaplığınızdaki kayıtları değişmedi."
+msgstr "Bulunamayan içeriklerin bilgileri yenilenemedi. Kitaplığınızdaki kayıtlar değişmedi."
 
 #: src/background_queue.py
 #, python-format
