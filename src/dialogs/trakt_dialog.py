@@ -39,7 +39,7 @@ class TraktDialog(Adw.Dialog):
         connect = Gtk.Button(label=_('Connect to Trakt'))
         connect.connect('clicked', self._connect)
         self._setup.append(connect)
-        if shared.schema.get_boolean('offline-mode'):
+        if shared.network_settings.get_boolean('offline-mode'):
             online.set_sensitive(False)
             register.set_visible(False)
             connect.set_sensitive(False)
@@ -95,6 +95,9 @@ class TraktDialog(Adw.Dialog):
         self._compare()
 
     def _connect(self, button):
+        if shared.network_settings.get_boolean('offline-mode'):
+            self._status.set_text(_('Offline mode is on'))
+            return
         try:
             self._client = TraktClient(self._id.get_text().strip(), shared.VERSION)
         except TraktError as error:
@@ -140,6 +143,8 @@ class TraktDialog(Adw.Dialog):
     def _events(self):
         if self._file:
             return trakt_sync.read_history(self._file)
+        if shared.network_settings.get_boolean('offline-mode'):
+            raise TraktError(_('Offline mode is on'))
         return self._client.history()
 
     def _compare(self, *args):
@@ -159,6 +164,8 @@ class TraktDialog(Adw.Dialog):
         batch = list(plan.outgoing.values())[:100] if self._client else []
         if batch:
             lines.extend([_('Send to Trakt (next batch)'), *batch, ''])
+        if plan.not_aired:
+            lines.extend([_('Skipped: episodes not yet aired'), *plan.not_aired, ''])
         if plan.conflicts:
             lines.extend([_('Skipped: conflicting or incomplete IDs'), *plan.conflicts])
         self._rows.get_buffer().set_text('\n'.join(lines) or _('No matching changes.'))
@@ -186,6 +193,9 @@ class TraktDialog(Adw.Dialog):
         if response != 'apply' or self._task or self._closed:
             return
         if sending:
+            if shared.network_settings.get_boolean('offline-mode'):
+                self._status.set_text(_('Offline mode is on'))
+                return
             work = lambda: trakt_sync.send(shared.db, self._client, self._plan)
         else:
             work = lambda: trakt_sync.receive(shared.db, self._events(), self._plan)

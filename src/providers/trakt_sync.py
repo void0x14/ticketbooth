@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from gettext import gettext as _
 
 from .library_compare import _refresh_series
+from .series_progress import episode_is_available, last_aired
 from .title_source import from_library
 from .trakt_client import TraktError
 
@@ -31,6 +32,7 @@ class Preview:
     incoming: dict
     outgoing: dict
     conflicts: tuple
+    not_aired: tuple
     unchanged: int
     unmatched: int
     excluded: int
@@ -38,7 +40,7 @@ class Preview:
     def report(self):
         return {'mark_watched': list(self.incoming.values()), 'conflicts': self.conflicts,
                 'already_watched': self.unchanged, 'not_in_library': self.unmatched,
-                'unmatched_ids': self.excluded}
+                'unmatched_ids': self.excluded, 'not_aired': self.not_aired}
 
 
 def _valid_id(number):
@@ -91,17 +93,24 @@ def _local(db):
     for identifier, name, watched, manual in db.execute('SELECT id, title, watched, manual FROM movies'):
         source = from_library('movie', identifier, manual)
         if source and watched in (0, 1):
-            local[Title('movie', source.tmdb_id)] = (name, watched)
+            local[Title('movie', source.tmdb_id)] = (name, watched, True)
     rows = db.execute("""
-        SELECT e.id, s.id, s.title, e.season_number, e.number, e.watched, s.manual
+        SELECT e.id, s.id, s.title, e.season_number, e.number, e.watched, s.manual,
+               s.last_episode_number, s.last_air_date, s.next_air_date, s.status,
+               s.release_date
           FROM episodes e JOIN series s ON s.id = CAST(e.show_id AS TEXT)
     """)
-    for identifier, parent, name, season, number, watched, manual in rows:
+    for (identifier, parent, name, season, number, watched, manual,
+         latest, last_date, next_date, status, release_date) in rows:
         source = from_library('series', parent, manual)
         if (source and isinstance(identifier, str) and identifier.isascii() and identifier.isdigit()
                 and not identifier.startswith('0') and len(identifier) <= 18
                 and type(season) is int and season >= 0 and _valid_id(number) and watched in (0, 1)):
-            local[Title('episode', int(identifier), source.tmdb_id, season, number)] = (name, watched)
+            available = episode_is_available(
+                manual, last_aired(latest), last_date, next_date, status,
+                release_date, season, number)
+            title = Title('episode', int(identifier), source.tmdb_id, season, number)
+            local[title] = (name, watched, available)
     return local
 
 
@@ -116,11 +125,14 @@ def _compare(db, history):
         if title.show:
             by_slot[title.show, title.season, title.number].add(title.tmdb)
             by_episode[title.tmdb].add((title.show, title.season, title.number))
-    incoming, outgoing, conflicts = {}, {}, []
+    incoming, outgoing, conflicts, not_aired = {}, {}, [], []
     unchanged = 0
-    for title, (name, seen) in sorted(local.items()):
+    for title, (name, seen, available) in sorted(local.items()):
         label = title.label(name)
-        if ((title.kind, title.tmdb) in ambiguous
+        if not available:
+            if seen or title in watched:
+                not_aired.append(label)
+        elif ((title.kind, title.tmdb) in ambiguous
                 or title.show and (len(by_episode[title.tmdb]) > 1
                                    or len(by_slot[title.show, title.season, title.number]) > 1)):
             conflicts.append(label)
@@ -135,7 +147,7 @@ def _compare(db, history):
                 conflicts.append(label)
             else:
                 outgoing[title] = label
-    return Preview(incoming, outgoing, tuple(conflicts), unchanged,
+    return Preview(incoming, outgoing, tuple(conflicts), tuple(not_aired), unchanged,
                    sum((item.kind, item.tmdb) not in local_ids for item in watched), excluded)
 
 

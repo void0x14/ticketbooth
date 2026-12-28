@@ -101,6 +101,56 @@ CREATE TABLE IF NOT EXISTS languages (
 """
 
 
+# Additive desktop migrations. An old database can arrive independently of
+# GSettings, and CREATE TABLE IF NOT EXISTS does not upgrade existing tables.
+_TITLE_DEFAULTS = {
+    'movies': {
+        'notes': "TEXT DEFAULT ''",
+        'color': 'BOOLEAN DEFAULT 0',
+        'recent_change': 'BOOLEAN DEFAULT 0',
+        'activate_notification': 'BOOLEAN DEFAULT 0',
+        'new_release': 'BOOLEAN DEFAULT 0',
+        'soon_release': 'BOOLEAN DEFAULT 0',
+    },
+    'series': {
+        'notes': "TEXT DEFAULT ''",
+        'last_air_date': "TEXT DEFAULT ''",
+        'color': 'BOOLEAN DEFAULT 0',
+        'new_release': 'BOOLEAN DEFAULT 0',
+        'recent_change': 'BOOLEAN DEFAULT 0',
+        'next_air_date': "TEXT DEFAULT ''",
+        'soon_release': 'BOOLEAN DEFAULT 0',
+        'activate_notification': 'BOOLEAN DEFAULT 0',
+        'last_episode_number': "TEXT DEFAULT ''",
+    },
+}
+
+
+def ensure_title_columns(db, table):
+    """Repair only absent columns, in the same transaction as the write."""
+    defaults = _TITLE_DEFAULTS[table]
+    columns = {row[1].lower() for row in db.execute(f'PRAGMA table_info({table})')}
+    if defaults.keys() <= columns:
+        return
+    if not db.in_transaction:
+        # Another process may have repaired this table while we waited.
+        db.execute('BEGIN IMMEDIATE')
+        columns = {row[1].lower() for row in db.execute(f'PRAGMA table_info({table})')}
+    for name, definition in defaults.items():
+        if name not in columns:
+            db.execute(f'ALTER TABLE {table} ADD COLUMN {name} {definition}')
+
+
+def prepare_library(db):
+    """Prepare local reads and writes without a TMDB refresh or row updates."""
+    for table in _TITLE_DEFAULTS:
+        ensure_title_columns(db, table)
+    if not has_manual_episode_ids(db):
+        if not db.in_transaction:
+            db.execute('BEGIN IMMEDIATE')
+        prepare_manual_ids(db)
+
+
 def format_manual_id(number):
     """Do not allocate a local ID that the archive format cannot represent."""
     if not 0 <= number < 10**18:

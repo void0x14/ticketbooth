@@ -25,6 +25,7 @@ from .. import shared
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
 from ..providers.title_source import from_library
+from ..providers.series_progress import series_is_open
 from ..widgets.poster_button import PosterButton
 
 
@@ -246,6 +247,10 @@ class ContentGridView(Adw.Bin):
                                                provider.get_total_series_count)
             model = SeriesModel
 
+        def completed(row):
+            return bool(row['watched']) and (self.movie_view or not series_is_open(
+                row['in_production'], row['status'], row['next_air_date'], row['manual']))
+
         try:
             if self.dashboard_mode and not query and not hide_watched:
                 rows = get_recent(limit=10)
@@ -262,7 +267,7 @@ class ContentGridView(Adw.Bin):
                              'notes': 'notes'}.get(mode, 'title')
                     rows = [row for row in rows if query in str(row[field] or '').casefold()]
                 if hide_watched:
-                    rows = [row for row in rows if not row['watched']]
+                    rows = [row for row in rows if not completed(row)]
                 total_count = len(rows)
                 if self.dashboard_mode and not query:
                     rows = sorted(rows, key=lambda row: row['add_date'] or '', reverse=True)[:10]
@@ -272,7 +277,7 @@ class ContentGridView(Adw.Bin):
             rows.sort(key=lambda row: str(row[field] or '').casefold(),
                       reverse=sort == 'za' or sort.endswith('-new'))
             if group_watched:
-                rows.sort(key=lambda row: bool(row['watched']))
+                rows.sort(key=completed)
 
             models = [model(t=row) for row in rows]
             GLib.idle_add(self._on_models_ready, generation, models, total_count, bool(query))

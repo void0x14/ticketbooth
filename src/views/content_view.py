@@ -192,7 +192,7 @@ class ContentView(Adw.Bin):
             btn.connect('clicked', self._on_clicked)
             
             if not shared.schema.get_boolean('search-enabled') and shared.schema.get_boolean('separate-watched'):
-                if item.watched:
+                if btn.watched:
                     self._watched_flow_box.insert(btn, -1)
                 else:
                     self._unwatched_flow_box.insert(btn, -1)
@@ -272,7 +272,7 @@ class ContentView(Adw.Bin):
             btn = PosterButton(content=item)
             btn.connect('clicked', self._on_clicked)
             if not shared.schema.get_boolean('search-enabled') and shared.schema.get_boolean('separate-watched'):
-                if item.watched:
+                if btn.watched:
                     self._watched_flow_box.insert(btn, -1)
                 else:
                     self._unwatched_flow_box.insert(btn, -1)
@@ -474,7 +474,7 @@ class ContentView(Adw.Bin):
 
         if shared.schema.get_boolean('hide-watched'):
             self._flow_box.set_filter_func(lambda child, user_data: (
-                not child.get_child().content.watched), None)
+                not child.get_child().watched), None)
             self._flow_box.invalidate_filter()
             return
 

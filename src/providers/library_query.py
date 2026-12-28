@@ -86,7 +86,8 @@ def inspect_library(directory: Path, kind: str, identifier: str) -> dict:
 
 
 def run_json_command(directory: Path, command: str, args: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog=f'ticketbooth {command}')
+    parser = argparse.ArgumentParser(prog=f'ticketbooth {command}',
+                                     allow_abbrev=command != '--trakt-history')
     if command == '--trakt-history':
         parser.description = 'Preview Trakt API history JSON locally. Close the app before applying.'
         parser.add_argument('history', type=Path)
