@@ -9,7 +9,6 @@ from datetime import date
 from gettext import gettext as _
 from gettext import ngettext
 from gettext import pgettext as C_
-from typing import List, Tuple
 
 from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 from PIL import Image, ImageStat
@@ -19,9 +18,7 @@ from ..background_queue import (ActivityType, BackgroundActivity,
                                 BackgroundQueue)
 from ..dialogs.add_manual_dialog import AddManualDialog
 from ..models.movie_model import MovieModel
-from ..models.season_model import SeasonModel
 from ..models.series_model import SeriesModel
-from ..models.episode_model import EpisodeModel
 from ..providers.local_provider import LocalProvider as local
 from ..providers.tmdb_provider import TMDBProvider as tmdb
 from ..search_links import search_links
@@ -186,71 +183,9 @@ class DetailsView(Adw.NavigationPage):
             self._build_seasons_group()
 
     def _on_unmap(self, widget: Gtk.Widget) -> None:
-        """
-        Called when page is removed from screen (when back button is pressed).
-        
-        =============================================================================
-        MEMORY LEAK FIX
-        =============================================================================
-        
-        WHAT'S THE PROBLEM?
-        -------------------
-        - When user clicks on a series, SeriesModel is created
-        - SeriesModel contains SeasonModels
-        - SeasonModels contain EpisodeModels
-        - When user goes back, these objects stay in memory!
-        - Because self.content still holds "references" to them
-        
-        WHAT'S THE SOLUTION?
-        --------------------
-        - By setting references to None, we allow Python Garbage Collector
-          to clean these objects
-        - self.content = None → GC: "No one is using this object anymore, I can delete it!"
-        
-        WHAT IS A REFERENCE?
-        --------------------
-        - Reference = An "arrow" or "address" pointing to an object
-        - In Python, every variable is actually a reference
-        - GC cleans up objects with no remaining references
-        
-        =============================================================================
-        
-        Args:
-            widget (Gtk.Widget): This page widget (DetailsView)
-        
-        Returns:
-            None
-        """
-        
-        # Check if content exists
-        # hasattr: Asks "Does this object have this attribute?"
-        if hasattr(self, 'content') and self.content is not None:
-            
-            # If content is a SeriesModel (TV series)
-            if type(self.content) is SeriesModel:
-                
-                # Check if seasons exist
-                if hasattr(self.content, 'seasons') and self.content.seasons is not None:
-                    
-                    # Clear episode references for each season
-                    # This nested loop: First iterate seasons, then clear each season's episodes
-                    for season in self.content.seasons:
-                        if hasattr(season, 'episodes') and season.episodes is not None:
-                            # Set episode list to None
-                            # This removes references to EpisodeModels
-                            season.episodes = None
-                    
-                    # Set season list to None
-                    # This removes references to SeasonModels
-                    self.content.seasons = None
-            
-            # Set main content reference to None
-            # This removes reference to SeriesModel or MovieModel
-            # Python GC can now clean all these objects!
-            self.content = None
-            
-            # Log message: Indicate cleanup was done
-            logging.debug('[memory] Content references cleared for garbage collection')
+        # Reading season.episodes here would load even the unopened seasons.
+        self._episode_rows = {}
+        self.content = None
 
     def _populate_data(self) -> None:
         """
@@ -406,7 +341,8 @@ class DetailsView(Adw.NavigationPage):
         list_box = self._seasons_group.get_first_child().get_last_child().get_first_child()
         list_box.remove_all()
 
-        self._episode_rows = []
+        self._episode_rows = {}
+        states = local.season_watch_states(self.content.id)
 
         for season in self.content.seasons:  # type: ignore
             season_row = Adw.ExpanderRow(title=season.title,
@@ -427,157 +363,46 @@ class DetailsView(Adw.NavigationPage):
             button = Gtk.Button(valign=Gtk.Align.CENTER)
 
             if not self.mobile:
-                btn_content = Adw.ButtonContent()
-
-                if all(episode.watched for episode in season.episodes):
-                    btn_content.set_label(_('Watched'))
-                    btn_content.set_icon_name('check-plain')
-                else:
-                    btn_content.set_label(_('Mark as Watched'))
-                    btn_content.set_icon_name('watchlist')
-
-                button.set_child(btn_content)
-            else:
-                if all(episode.watched for episode in season.episodes):
-                    button.set_icon_name('check-plain')
-                else:
-                    button.set_icon_name('watchlist')
-
+                button.set_child(Adw.ButtonContent())
+            button.set_sensitive(season.number in states)
+            self._set_season_button(button, states.get(season.number, False))
             season_row.add_suffix(button)
-
-            tmp = []
-            for episode in season.episodes:
-                episode_row = EpisodeRow(episode, small_controls=self.mobile)
-                episode_row.connect(
-                    'watched-clicked', self._on_episode_watch_clicked, (button, season, episode))
-                episode_row.add_css_class("groupcolor")
-                season_row.add_row(episode_row)
-                tmp.append(episode_row)
-
             self._seasons_group.add(season_row)
-            self._episode_rows.append((season, tmp))
 
-            button.connect('clicked', self._on_season_watched_clicked,
-                           (button, season, self._episode_rows))
+            season_row.connect('notify::expanded', self._on_season_expanded, season.number, button)
+            button.connect('clicked', self._on_season_watched_clicked, season.number)
 
-    def _on_episode_watch_clicked(self,
-                                  source: Gtk.Widget,
-                                  data: Tuple[Gtk.Button, SeasonModel, EpisodeModel]) -> None:
-        """
-        Callback for "watched-clicked" signal.
-        Called after an episode is (un)marked as watched, checks and updates, if needed, the watched button for the corresponding season.
+    def _on_season_expanded(self, expander, _pspec, number: int, button) -> None:
+        if not expander.get_expanded() or button in self._episode_rows or self.content is None:
+            return
+        rows = self._episode_rows[button] = []
+        for episode in local.get_season_episodes(self.content.id, number):
+            row = EpisodeRow(episode, small_controls=self.mobile)
+            row.connect('watched-clicked', self._on_episode_watch_clicked, button)
+            row.add_css_class('groupcolor')
+            expander.add_row(row)
+            rows.append(row)
 
-        Args:
-            source (Gtk.Widget): caller widget
-            data(tuple[Gtk.Button, SeasonModel, EpisodeModel]): tuple with the Gtk.Button to change and the SeasonModel
-                parent of the changed episode
-
-        Returns:
-            None
-        """
-
-        self.content = local.get_series_by_id(self.content.id)  # type: ignore
-
-        season_idx = 0
-        for idx, season in enumerate(self.content.seasons):  # type: ignore
-            if season == data[1]:
-                season_idx = idx
-
-        # compare if the episode clicked was the newest released episode if this is the case set new_release to False
-        if (season_idx+1) == int(self.content.last_episode_number.split('.')[0]) \
-                and data[2].number == int(self.content.last_episode_number.split('.')[1]):
-            local.set_new_release_status(self.content.id, False)
-
-        if not self.mobile:
-            btn_content = data[0].get_child()
-            # type: ignore
-            if all(episode.watched for episode in self.content.seasons[season_idx].episodes):
-                btn_content.set_label(_('Watched'))
-                btn_content.set_icon_name('check-plain')
-            else:
-                btn_content.set_label(_('Mark as Watched'))
-                btn_content.set_icon_name('watchlist')
+    def _set_season_button(self, button: Gtk.Button, watched: bool) -> None:
+        icon = 'check-plain' if watched else 'watchlist'
+        if self.mobile:
+            button.set_icon_name(icon)
         else:
-            # type: ignore
-            if all(episode.watched for episode in self.content.seasons[season_idx].episodes):
-                data[0].set_icon_name('check-plain')
-            else:
-                data[0].set_icon_name('watchlist')
+            button.get_child().set_label(_('Watched') if watched else _('Mark as Watched'))
+            button.get_child().set_icon_name(icon)
 
-        # Update season status
-        local.mark_watched_series(self.content.id, all(  # type: ignore
-            episode.watched for season in self.content.seasons for episode in season.episodes))  # type: ignore
+    def _on_episode_watch_clicked(self, row, button) -> None:
+        self._set_season_button(button, all(ep.watched for ep in self._episode_rows[button]))
         self.activate_action('win.refresh', None)
 
-    def _on_season_watched_clicked(self,
-                                   source: Gtk.Widget,
-                                   data: Tuple[Gtk.Button, SeasonModel, List[Tuple[SeasonModel, List[EpisodeRow]]]]) -> None:
-        """
-        Callback for "clicked" signal.
-        Marks a whole season as (un)watched, making changes in the db and updating the ui.
-
-        Args:
-            source (Gtk.Widget): caller widget
-            data (Tuple[Gtk.Button, SeasonModel, List[Tuple[SeasonModel, List[EpisodeRow]]]]): tuple with the
-                Gtk.Button to change, the SeasonModel of the modified season, and a list of tuples of all
-                SeasonModels and associated EpisodeRows.
-
-        Returns:
-            None
-        """
-
-        self.content = local.get_series_by_id(self.content.id)  # type: ignore
-
-        season_idx = 0
-        for idx, season in enumerate(self.content.seasons):  # type: ignore
-            if season == data[1]:
-                season_idx = idx
-
-        episode_rows = []
-        for item in data[2]:
-            if item[0] == self.content.seasons[season_idx]:  # type: ignore
-                episode_rows = item[1]
-
-        # determine if we want to set all episodes to watched or to not watched
-        if type(data[0].get_child()) is Adw.ButtonContent:
-            set_to_watched = data[0].get_child().get_icon_name() == 'watchlist'
-        else:
-            set_to_watched = data[0].get_icon_name() == 'watchlist'
-
-        # Make changes in db
-        for episode in self.content.seasons[season_idx].episodes:
-            local.mark_watched_episode(
-                episode.id, set_to_watched)  # type: ignore
-
-        # if the season in which the last aired episode is in is clicked as watched remove new_release
-        if season_idx == int(self.content.last_episode_number.split('.')[0]):
-            local.set_new_release_status(self.content.id, False)
-
-        # Update episode rows
-        for episode_row in episode_rows:
-            episode_row.set_watched_btn(set_to_watched)  # type: ignore
-
-        # Update season expander
-        if not self.mobile:
-            btn_content = data[0].get_child()
-            if set_to_watched:  # type: ignore
-                btn_content.set_label(_('Watched'))
-                btn_content.set_icon_name('check-plain')
-            else:
-                btn_content.set_label(_('Mark as Watched'))
-                btn_content.set_icon_name('watchlist')
-        else:
-            if set_to_watched:  # type: ignore
-                data[0].set_icon_name('check-plain')
-            else:
-                data[0].set_icon_name('watchlist')
-
-        # refetch data from db since we have changed episode.watched earlier
-        self.content = local.get_series_by_id(self.content.id)
-
-        # Update season status
-        local.mark_watched_series(self.content.id, all(
-            episode.watched for season in self.content.seasons for episode in season.episodes))
+    def _on_season_watched_clicked(self, button, number: int) -> None:
+        control = button if self.mobile else button.get_child()
+        watched = control.get_icon_name() == 'watchlist'
+        if not local.mark_watched_season(self.content.id, number, watched):
+            return
+        self._set_season_button(button, watched)
+        for row in self._episode_rows.get(button, ()):
+            row.set_watched_btn(watched)
         self.activate_action('win.refresh', None)
 
     def _build_flow_box(self) -> None:

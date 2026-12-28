@@ -135,6 +135,8 @@ class LocalProvider:
 
         with sqlite3.connect(shared.db) as connection:
 
+            # Legacy migration reads every season before the library is shown.
+            library_schema.prepare_series_indexes(connection)
             sql = """pragma table_info(series)"""
             result = connection.cursor().execute(sql).fetchall()
 
@@ -381,9 +383,10 @@ class LocalProvider:
         LocalProvider.create_languages_table()
 
     @staticmethod
-    def prepare_manual_ids() -> None:
+    def prepare_library() -> None:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
+            library_schema.prepare_series_indexes(connection)
             if not library_schema.has_manual_episode_ids(connection):
                 connection.execute('BEGIN IMMEDIATE')
                 library_schema.prepare_manual_ids(connection)
@@ -888,6 +891,15 @@ class LocalProvider:
             return seasons
 
     @staticmethod
+    def season_watch_states(show: str) -> dict[int, bool]:
+        """Read the collapsed season buttons without fetching every episode."""
+        with sqlite3.connect(shared.db) as connection:
+            rows = connection.execute(
+                'SELECT season_number, min(watched IS 1) FROM episodes '
+                'WHERE show_id = ? GROUP BY season_number', (show,))
+            return {number: bool(watched) for number, watched in rows}
+
+    @staticmethod
     def get_season_episodes(show: str, season_num: int) -> List[EpisodeModel]:
         """
         Retrieves the episodes for a season of a show.
@@ -1311,24 +1323,36 @@ class LocalProvider:
         return LocalProvider._save_series(new, replace_id=old.id)
 
     @staticmethod
-    def mark_watched_episode(id: str, watched: bool) -> int | None:
-        """
-        Sets the watched flag on the specified episode.
+    def _update_watch_progress(db, show: str, latest: str | None) -> None:
+        """Keep the parent and its release badges in the same transaction."""
+        watched, = db.execute(
+            'SELECT min(watched IS 1) FROM episodes WHERE show_id = ?', (show,)).fetchone()
+        db.execute('UPDATE series SET watched = ?, '
+                   'new_release = CASE WHEN ? OR last_episode_number LIKE ? THEN 0 ELSE new_release END, '
+                   'soon_release = CASE WHEN ? THEN 0 ELSE soon_release END WHERE id = ?',
+                   (watched, watched, latest, watched, show))
 
-        Args:
-            id (str): episode id to change
-            watched (bool): status to set the flag to
+    @staticmethod
+    def mark_watched_season(show: str, number: int, watched: bool) -> bool:
+        """Change the entire season in one write, even when it is collapsed."""
+        with sqlite3.connect(shared.db) as db:
+            result = db.execute('UPDATE episodes SET watched = ? '
+                                'WHERE show_id = ? AND season_number = ?', (watched, show, number))
+            if not result.rowcount:
+                return False
+            LocalProvider._update_watch_progress(db, show, f'{number}.%' if watched else None)
+            return True
 
-        Returns:
-            int or None containing the id of the last modified row
-        """
-        with sqlite3.connect(shared.db, check_same_thread=False) as connection:
-            sql = """UPDATE episodes SET watched = ? WHERE id = ?"""
-            result = connection.cursor().execute(sql, (watched, id,))
-            connection.commit()
-            logging.debug(
-                f'[db] Mark episode {id} watched {watched}: {result.lastrowid}')
-        return result.lastrowid
+    @staticmethod
+    def mark_watched_episode(id: str, watched: bool) -> bool:
+        with sqlite3.connect(shared.db) as db:
+            row = db.execute('UPDATE episodes SET watched = ? WHERE id = ? '
+                             'RETURNING show_id, season_number, number', (watched, id)).fetchone()
+            if row is None:
+                return False
+            show, season, number = row
+            LocalProvider._update_watch_progress(db, str(show), f'{season}.{number}' if watched else None)
+            return True
 
     @staticmethod
     def get_episode_by_id(id: str) -> EpisodeModel | None:

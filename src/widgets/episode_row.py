@@ -108,10 +108,6 @@ class EpisodeRow(Adw.PreferencesRow):
             None
         """
 
-        if not self.editable and self.show_controls:
-            self.watched = local.get_episode_by_id(
-                self.id).watched  # type: ignore
-
         if self.small_controls:
             self._still_picture.set_visible(False)
         else:
@@ -120,20 +116,7 @@ class EpisodeRow(Adw.PreferencesRow):
         self._title_lbl.set_text(f'{self.episode_number}. {self.title}')
         self._runtime_lbl.set_text(self._format_runtime(self.runtime))
 
-        if self.small_controls:
-            if self.watched:
-                self._watched_btn.set_icon_name('check-plain')
-            else:
-                self._watched_btn.set_icon_name('watchlist')
-        else:
-            btn_content = Adw.ButtonContent()
-            if self.watched:
-                btn_content.set_label(_('Watched'))
-                btn_content.set_icon_name('check-plain')
-            else:
-                btn_content.set_label(_('Mark as Watched'))
-                btn_content.set_icon_name('watchlist')
-            self._watched_btn.set_child(btn_content)
+        self.set_watched_btn(self.watched)
 
     @Gtk.Template.Callback('_on_watched_btn_clicked')
     def _on_watched_btn_clicked(self, user_data: object | None) -> None:
@@ -148,25 +131,9 @@ class EpisodeRow(Adw.PreferencesRow):
             None
         """
 
-        local.mark_watched_episode(self.id, not self.watched)
-        self.watched = not self.watched
-
-        if self.small_controls:
-            if self.watched:
-                self._watched_btn.set_icon_name('check-plain')
-            else:
-                self._watched_btn.set_icon_name('watchlist')
-        else:
-            btn_content = Adw.ButtonContent()
-            if self.watched:
-                btn_content.set_label(_('Watched'))
-                btn_content.set_icon_name('check-plain')
-            else:
-                btn_content.set_label(_('Mark as Watched'))
-                btn_content.set_icon_name('watchlist')
-            self._watched_btn.set_child(btn_content)
-
-        self.emit('watched-clicked')
+        if local.mark_watched_episode(self.id, not self.watched):
+            self.set_watched_btn(not self.watched)
+            self.emit('watched-clicked')
 
     def _format_runtime(self, runtime: int) -> str:
         """
@@ -305,18 +272,14 @@ class EpisodeRow(Adw.PreferencesRow):
             None
         """
 
+        self.watched = watched
+        icon = 'check-plain' if watched else 'watchlist'
         if self.small_controls:
-            if watched:
-                self._watched_btn.set_icon_name('check-plain')
-            else:
-                self._watched_btn.set_icon_name('watchlist')
+            self._watched_btn.set_icon_name(icon)
         else:
-            btn_content = Adw.ButtonContent()
-            if watched:
-                btn_content.set_label(_('Watched'))
-                btn_content.set_icon_name('check-plain')
-            else:
-                btn_content.set_label(_('Mark as Watched'))
-                btn_content.set_icon_name('watchlist')
-            self._watched_btn.set_child(btn_content)
+            if self._watched_btn.get_child() is None:
+                self._watched_btn.set_child(Adw.ButtonContent())
+            content = self._watched_btn.get_child()
+            content.set_label(_('Watched') if watched else _('Mark as Watched'))
+            content.set_icon_name(icon)
 
