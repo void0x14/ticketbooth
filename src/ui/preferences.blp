@@ -96,6 +96,28 @@ template $PreferencesDialog: Adw.PreferencesDialog {
       }
     }
 
+    Adw.PreferencesGroup {
+      title: _("Library Folder");
+      description: _("Changes take effect after restart. Your current library stays where it is. Settings and API keys stay on this device.");
+
+      Adw.ActionRow _library_row {
+        title: _("Choose Library Folder…");
+        use-markup: false;
+        activatable: true;
+        activated => $_on_library_choose();
+
+        Image {
+          icon-name: "folder-open-symbolic";
+        }
+      }
+
+      Adw.ActionRow _default_row {
+        title: _("Use Default Folder");
+        activatable: true;
+        activated => $_on_library_reset();
+      }
+    }
+
     Adw.PreferencesGroup _housekeeping_group {
       title: C_("preferences", "Housekeeping");
 

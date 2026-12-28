@@ -5,6 +5,56 @@ then use **Import** on the receiving device. Transfer the closed ZIP through
 your own storage, not the live SQLite database. The ZIP contains notes and
 watch history in clear text. Ticket Booth does not send it to a service.
 
+## Choose a library folder
+
+In **Preferences → Library Folder**, select an empty, private local folder to
+create a separate library, or reopen a folder created here by the same build
+type. Restart Ticket Booth to switch. **Use Default Folder** switches back
+without deleting the other library. To copy existing titles, export from the
+old library, restart with the new folder and import the ZIP. No automatic
+move or merge takes place. Close the desktop before using commands: the
+launcher reads the saved selection on each invocation.
+
+The selected folder holds `data.db` (including notes, watch history and local
+artwork paths) and the `poster`, `background` and `series` directories. Keep
+it private and dedicated to this library. API keys, preferences, logs and
+preview cache stay on this device. Only the folder path and library identity
+are saved in `$XDG_CONFIG_HOME/<app-id>/library.json`. Flatpak uses the folder
+picker, not a blanket filesystem grant. If access expires, reconnect the
+folder or return to the default and select it again.
+
+**Do not sync an open database.** For Syncthing or Nextcloud, prefer closed
+ZIPs. If transferring a whole library, quit on both devices, finish syncing
+all files and folders, then pause sync before opening on one device only.
+The local writer lock cannot coordinate separate devices. Keep conflict
+copies outside the live folder until you have compared backups. A missing
+library, different database identity or extra file in the library root
+blocks opening instead of silently creating a replacement.
+## Import movies from Griffith
+
+In Griffith, choose **File → Export → CSV** or **XML** (the full list
+plug-ins), or **File → Create backup** for a SQLite ZIP. In Ticket Booth
+choose **Import from Griffith…** instead of **Import**. Check the number
+of new and previously imported films and the sample titles before confirming.
+No network connection or TMDB key is needed.
+
+- Title (original title if blank), original title, year, runtime in minutes,
+  genres, plot, notes and seen status become editable manual movie entries.
+  An unknown year stays blank. No day or month is invented.
+- Repeating an import, even in another format, skips films with the same
+  Griffith number, original title (or title if missing) and year. Existing
+  edits are kept. Changing those identifiers in Griffith can create another
+  entry. Unrelated Ticket Booth and TMDB titles are not matched by name.
+- This is not a complete Griffith restore. Artwork, ratings, cast, loans,
+  other disc/catalogue fields and settings are not imported. Keep the original
+  backup. Do not share it: it can include private preferences.
+- Supported: UTF-8 CSV with headers, UTF-8 XML (`root/movie`) and a Griffith
+  backup ZIP with `griffith.cfg` and a single root-level SQLite `.db` (up to
+  512 MiB). Custom templates and older `.gri` databases are not supported.
+  The importer accepts up to 100,000 movies and 32 MiB of CSV/XML or
+  33,554,432 characters of mapped database fields. Invalid input aborts the
+  import; a failed write rolls back all additions.
+
 ## Without a display
 
 The installed launcher uses the same transfer code as the app, without

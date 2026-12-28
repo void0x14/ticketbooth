@@ -17,7 +17,9 @@ gi.require_version('Adw', '1')
 import logging
 import os
 import platform
+import sqlite3
 import sys
+from contextlib import ExitStack
 from gettext import gettext as _
 from gettext import pgettext as C_
 from typing import Callable
@@ -29,6 +31,7 @@ from gi.repository import Adw, Gio, GObject, Gtk, GLib
 from . import shared  # type: ignore
 from .models.search_result_model import SearchResultModel
 from .preferences import PreferencesDialog
+from .dialogs.griffith_import import choose_griffith_file
 from .views.content_view import ContentView
 from .pages.details_page import DetailsView
 from .views.first_run_view import FirstRunView
@@ -98,10 +101,19 @@ class TicketboothApplication(Adw.Application):
         logging.debug('─' * 37)
 
         self.create_action('quit', lambda *_: self.quit(), ['<primary>q'])
+        self._library = ExitStack()
+        try:
+            shared.use_library(self._library.enter_context(shared.location.active(writable=True)))
+        except (OSError, ValueError, sqlite3.Error) as error:
+            logging.error('Cannot open the selected library: %s', error)
+            self._library = None
+            return
+        self.connect('shutdown', lambda *_: self._library.close())
         self.create_action('about', self.on_about_action)
         self.create_action('preferences', self.on_preferences_action, ['<primary>comma'])
         self.create_action('export', self.do_export)
         self.create_action('import', self.do_import)
+        self.create_action('import-griffith', choose_griffith_file)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -125,11 +137,35 @@ class TicketboothApplication(Adw.Application):
         """
         win = self.props.active_window
         if not win:
-            win = TicketboothWindow(application=self)
+            if self._library is None:
+                win = self._unavailable_library()
+            else:
+                win = TicketboothWindow(application=self)
 
         logging.debug('Window open')
 
         win.present()
+
+    def _unavailable_library(self):
+        page = Adw.StatusPage(
+            icon_name='folder-symbolic', title=_('Library Unavailable'),
+            description=_('Check folder access, finish syncing, or close other copies of Ticket Booth. '
+                          'Restart to try again. Returning to the default does not delete either library.'))
+        button = Gtk.Button(label=_('Use Default Folder and Quit'), halign=Gtk.Align.CENTER)
+        button.connect('clicked', self._reset_library, page)
+        page.set_child(button)
+        view = Adw.ToolbarView(content=page)
+        view.add_top_bar(Adw.HeaderBar())
+        return Adw.ApplicationWindow(application=self, title=shared.APP_NAME, content=view,
+                                     default_width=520, default_height=500)
+
+    def _reset_library(self, _button, page):
+        try:
+            shared.location.reset()
+        except OSError:
+            page.set_description(_('Could not save the library location. Check folder permissions.'))
+            return
+        self.quit()
 
     def on_about_action(self, widget: Gtk.Widget, user_data: object | None):
         """Callback for the app.about action."""
@@ -413,7 +449,7 @@ class TicketboothApplication(Adw.Application):
         else:
             dialog = Adw.AlertDialog.new(
                 heading=_("Import failed"),
-                body=_("Please check the selected archive and try again. Only archives created by Ticket Booth are supported."),
+                body=_("Please check the selected archive and try again. For Griffith files, choose Import from Griffith."),
             )
             dialog.set_close_response('ok')
             dialog.add_response('ok', C_('alert dialog action', '_OK'))

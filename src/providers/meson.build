@@ -14,9 +14,12 @@ sources = [
   'images.py',
   'local_provider.py',
   'library_archive.py',
+  'griffith.py',
   'library_compare.py',
   'library_query.py',
   'library_schema.py',
+  'series_progress.py',
+  'library_location.py',
 ]
 
 install_data(sources, install_dir: providersdir)

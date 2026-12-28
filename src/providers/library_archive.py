@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from zipfile import ZIP_STORED, ZipFile
 
 from . import library_schema
+from .series_progress import normalize_progress
 
 
 _TABLES = ('movies', 'series', 'seasons', 'episodes')
@@ -358,7 +359,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
             for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
                               library_schema.SEASONS, library_schema.EPISODES, library_schema.EPISODE_AIR_DATES):
                 db.execute(statement)
-            library_schema.prepare_manual_ids(db)
+            library_schema.prepare_library(db)
             _check_destination_identities(db, identities, groups)
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}
@@ -407,4 +408,6 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
                 if table == 'episodes' and manual_child and groups:
                     parent = identities['series'][source_id]
                     library_schema.restore_episode_uid(db, row['id'], parent, groups[parent][identifier])
+            if assigned['series']:
+                normalize_progress(db, assigned['series'])
         rollback.pop_all()

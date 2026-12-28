@@ -205,8 +205,8 @@ class TicketboothWindow(Adw.ApplicationWindow):
         if shared.DEBUG:
             self.add_css_class('devel')
 
-        shared.schema.bind('offline-mode', self.lookup_action('add-tmdb'),
-                           'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        shared.network_settings.bind('offline-mode', self.lookup_action('add-tmdb'),
+                                     'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         shared.schema.bind('separate-watched', self.lookup_action('hide-watched'),
                            'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
@@ -297,7 +297,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
             self.lookup_action('add-manual').activate(None)
 
     def _show_library(self) -> None:
-        local.prepare_manual_ids()
+        local.prepare_library()
         self._win_stack.add_named(child=MainView(self), name='main')
         self._win_stack.set_visible_child_name('main')
         if self._manual_entry_pending:
