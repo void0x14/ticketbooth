@@ -123,85 +123,41 @@ class LocalProvider:
             connection.commit()
 
     @staticmethod
+    def _add_title_columns(connection: sqlite3.Connection, table: str) -> set[str]:
+        """Add missing legacy fields without refreshing any saved titles."""
+        if table not in ('movies', 'series'):
+            raise ValueError('Not a title table')
+        columns = {
+            'notes': "TEXT DEFAULT ''",
+            'color': 'BOOLEAN DEFAULT 0',
+            'recent_change': 'BOOLEAN DEFAULT 0',
+            'activate_notification': 'BOOLEAN DEFAULT 0',
+            'new_release': 'BOOLEAN DEFAULT 0',
+            'soon_release': 'BOOLEAN DEFAULT 0',
+        }
+        if table == 'series':
+            columns.update(last_air_date="TEXT DEFAULT ''",
+                           next_air_date="TEXT DEFAULT ''",
+                           last_episode_number="TEXT DEFAULT ''")
+
+        def missing() -> set[str]:
+            existing = connection.execute(f'PRAGMA table_info({table})')
+            return columns.keys() - {row[1].lower() for row in existing}
+
+        # Current libraries need no write lock. Recheck under the lock if
+        # another process may have completed the upgrade since our first read.
+        pending = missing()
+        if pending and not connection.in_transaction:
+            connection.execute('BEGIN IMMEDIATE')
+            pending = missing()
+        for name in sorted(pending):
+            connection.execute(f'ALTER TABLE {table} ADD COLUMN {name} {columns[name]}')
+        return pending
+
+    @staticmethod
     def update_series_table() -> None:
-        """
-        Update the series table to add new data needed for notifications
-        Args:
-            None
-
-        Returns:
-            None
-        """
-
         with sqlite3.connect(shared.db) as connection:
-
-            sql = """pragma table_info(series)"""
-            result = connection.cursor().execute(sql).fetchall()
-
-            if not any(item[1] == "notes" for item in result):
-                sql = """ALTER TABLE series
-                            ADD notes TEXT
-                            DEFAULT '';"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "last_air_date" for item in result):
-                sql = """ALTER TABLE series
-                            ADD last_air_date TEXT
-                            DEFAULT '';"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "color" for item in result):
-                sql = """ALTER TABLE series
-                            ADD color BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "new_release" for item in result):
-                sql = """ALTER TABLE series
-                            ADD new_release BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "recent_change" for item in result):
-                sql = """ALTER TABLE series
-                            ADD recent_change BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "next_air_date" for item in result):
-                sql = """ALTER TABLE series
-                            ADD next_air_date TEXT
-                            DEFAULT '';"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "soon_release" for item in result):
-                sql = """ALTER TABLE series
-                            ADD soon_release BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "activate_notification" for item in result):
-                sql = """ALTER TABLE series
-                            ADD activate_notification BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "last_episode_number" for item in result):
-                sql = """ALTER TABLE series
-                            ADD last_episode_number TEXT
-                            DEFAULT ('');"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            connection.cursor().close()
+            added = LocalProvider._add_title_columns(connection, 'series')
             sql = """SELECT * FROM series;"""
             connection.row_factory = sqlite3.Row
             result = connection.cursor().execute(sql)
@@ -210,8 +166,9 @@ class LocalProvider:
             for entry in result:
                 backdrop = entry["backdrop_path"]
                 poster = entry["poster_path"]
-                new_watched = (all(episode.watched for season in LocalProvider.get_all_seasons(
-                    entry["id"]) for episode in season.episodes))
+                new_watched = entry["watched"] if entry["manual"] else all(
+                    episode.watched for season in LocalProvider.get_all_seasons(
+                        entry["id"]) for episode in season.episodes)
 
                 if shared.DEBUG:  # if we are in debug build we add Devel to the path, this way we can copy release databases to the debug build to test.
                     backdrop = backdrop.replace(".Devel", '')
@@ -227,7 +184,8 @@ class LocalProvider:
                 else:
                     color = False
 
-                activate_notification = entry["in_production"]
+                activate_notification = (entry["in_production"] if "activate_notification" in added
+                                         else entry["activate_notification"])
 
                 sql = """UPDATE series SET activate_notification = ?, backdrop_path = ?, poster_path = ?, color = ?, watched = ? WHERE id = ?;"""
                 result = connection.cursor().execute(sql, (
@@ -242,54 +200,8 @@ class LocalProvider:
 
     @staticmethod
     def update_movies_table() -> None:
-
         with sqlite3.connect(shared.db) as connection:
-
-            sql = """pragma table_info(movies)"""
-            result = connection.cursor().execute(sql).fetchall()
-
-            if not any(item[1] == "notes" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD notes TEXT
-                            DEFAULT '';"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "color" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD color BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "recent_change" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD recent_change BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "activate_notification" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD activate_notification BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "new_release" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD new_release BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
-            if not any(item[1] == "soon_release" for item in result):
-                sql = """ALTER TABLE movies
-                            ADD soon_release BOOLEAN
-                            DEFAULT (0);"""
-                connection.cursor().execute(sql)
-                connection.commit()
-
+            added = LocalProvider._add_title_columns(connection, 'movies')
             sql = """SELECT * FROM movies;"""
             connection.row_factory = sqlite3.Row
             result = connection.cursor().execute(sql)
@@ -310,7 +222,9 @@ class LocalProvider:
                 else:
                     color = False
 
-                if entry["release_date"]:
+                if "activate_notification" not in added:
+                    activate_notification = entry["activate_notification"]
+                elif entry["release_date"]:
                     activate_notification = datetime.strptime(
                         entry["release_date"], '%Y-%m-%d') > datetime.now()
                 else:
@@ -382,10 +296,13 @@ class LocalProvider:
 
     @staticmethod
     def prepare_manual_ids() -> None:
-        """Upgrade existing libraries on desktop startup, never during export."""
+        """Prepare manual entries even if the optional online update was skipped."""
         with sqlite3.connect(shared.db) as connection:
+            LocalProvider._add_title_columns(connection, 'movies')
+            LocalProvider._add_title_columns(connection, 'series')
             if not library_schema.has_manual_episode_ids(connection):
-                connection.execute('BEGIN IMMEDIATE')
+                if not connection.in_transaction:
+                    connection.execute('BEGIN IMMEDIATE')
                 library_schema.prepare_manual_ids(connection)
 
     @staticmethod
@@ -517,6 +434,12 @@ class LocalProvider:
                     if current != original_ids:
                         raise ValueError('Manual series changed while editing')
                     uid, children = current
+                    # These preferences are edited outside the metadata form.
+                    # Read them under the same lock as the replacement.
+                    (serie.notes, serie.activate_notification, serie.new_release,
+                     serie.soon_release, serie.recent_change) = connection.execute(
+                        """SELECT notes, activate_notification, new_release, soon_release,
+                                  recent_change FROM series WHERE id = ?""", (replace_id,)).fetchone()
                     watched = dict(connection.execute(
                         'SELECT id, watched FROM episodes WHERE show_id = ?', (replace_id,)))
                     # Use the current watch flag; the metadata editor cannot
@@ -1252,8 +1175,7 @@ class LocalProvider:
                          runtime = ?,
                          status = ?,
                          tagline = ?,
-                         title = ?,
-                         notes = ?
+                         title = ?
                      WHERE id = ?;
                   """
             result = connection.cursor().execute(sql, (
@@ -1272,11 +1194,10 @@ class LocalProvider:
                 new.status,
                 new.tagline,
                 new.title,
-                old.notes,
                 old.id,
             ))
             connection.commit()
-            logging.debug(f'[db] Update movie {old.id}: {(new.backdrop_path, new.budget, ",".join(new.genres), new.manual, new.original_language.iso_name, new.original_title, new.overview, new.poster_path, new.release_date, new.revenue, new.runtime, new.status, new.tagline, new.title, old.notes, old.id)}')
+            logging.debug('[db] Updated movie %s', old.id)
         return result.lastrowid
 
     @staticmethod

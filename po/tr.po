@@ -312,6 +312,14 @@ msgstr "Filmi Düzenle"
 msgid "Edit TV Series"
 msgstr "TV Dizilerini Düzenle"
 
+#: src/dialogs/add_manual_dialog.py
+msgid "Could Not Save Title"
+msgstr "Yapım Kaydedilemedi"
+
+#: src/dialogs/add_manual_dialog.py
+msgid "Your entries are still here. Try saving again."
+msgstr "Girdiğiniz bilgiler korunuyor. Yeniden kaydetmeyi deneyin."
+
 #: src/dialogs/add_manual_dialog.py:296
 #, python-brace-format
 msgid "Season {num}"
