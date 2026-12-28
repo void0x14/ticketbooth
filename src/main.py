@@ -104,8 +104,9 @@ class TicketboothApplication(Adw.Application):
         self.create_action('export', self.do_export)
         self.create_action('import', self.do_import)
         self.create_action('nextcloud', self.do_nextcloud)
-        shared.schema.bind('offline-mode', self.lookup_action('nextcloud'),
-                           'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        shared.network_settings.bind(
+            'offline-mode', self.lookup_action('nextcloud'), 'enabled',
+            Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         self.create_action('import-griffith', choose_griffith_file)
 
         for i in self._custom_widgets:

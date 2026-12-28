@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from enum import Enum
+from locale import gettext as _
 from typing import Callable
 
 from gi.repository import Gio, GLib, GObject
@@ -54,6 +55,7 @@ class BackgroundActivity(GObject.GObject):
         self.activity_type = activity_type.name
         self.title = title
         self.task_function = task_function
+        self.missing_metadata = 0
         self._cancellable = Gio.Cancellable()
 
     def start(self, on_done: Callable) -> None:
@@ -118,6 +120,10 @@ class BackgroundActivity(GObject.GObject):
             None
         """
 
+        if self.missing_metadata:
+            self.title = _('Metadata unavailable: %(count)d · %(task)s') % {
+                'count': self.missing_metadata, 'task': self.title,
+            }
         self.completed = True
 
     def error(self) -> None:

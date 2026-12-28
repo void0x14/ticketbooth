@@ -58,7 +58,7 @@ class NextcloudDialog(Adw.Dialog):
         self.spinner.set_spinning(busy)
 
     def _start(self, _button):
-        if shared.schema.get_boolean('offline-mode'):
+        if shared.network_settings.get_boolean('offline-mode'):
             self.status.set_text(_('Turn off offline mode to sync.'))
             return
         preview = self.sync is None
