@@ -105,6 +105,10 @@ class MainView(Adw.Bin):
     def _new_grid(self, *, movie_view: bool, dashboard_mode: bool) -> ContentGridView:
         grid = ContentGridView(movie_view=movie_view, dashboard_mode=dashboard_mode)
         grid.connect('show-details', self._on_show_details)
+        if not dashboard_mode:
+            # The full list and its cached dashboard show the same records.
+            dashboard = self.movies_dash if movie_view else self.series_dash
+            grid.connect('refresh-requested', lambda _grid: dashboard.refresh_view())
         return grid
 
     def _on_show_details(self, grid: ContentGridView, content: MovieModel | SeriesModel) -> None:
