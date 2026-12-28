@@ -9,6 +9,7 @@ dialogsdir = join_paths(pkgdatadir, 'src/dialogs')
 sources = [
   '__init__.py',
   'add_manual_dialog.py',
+  'griffith_import.py',
   'add_tmdb_dialog.py',
   'edit_season_dialog.py',
 ]
