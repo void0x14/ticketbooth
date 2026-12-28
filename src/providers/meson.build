@@ -17,6 +17,7 @@ sources = [
   'library_compare.py',
   'library_query.py',
   'library_schema.py',
+  'series_progress.py',
 ]
 
 install_data(sources, install_dir: providersdir)

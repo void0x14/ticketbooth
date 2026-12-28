@@ -1356,3 +1356,11 @@ msgstr "Bu sezon kaydedilmemiş üst veriler içerir."
 #, fuzzy
 #~ msgid "series"
 #~ msgstr "Diziler"
+
+#: src/widgets/poster_button.py src/pages/details_page.py
+msgid "Up to Date"
+msgstr "Güncel"
+
+#: src/widgets/episode_row.py src/pages/details_page.py
+msgid "Not Yet Aired"
+msgstr "Henüz Yayımlanmadı"

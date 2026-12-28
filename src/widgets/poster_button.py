@@ -19,6 +19,7 @@ Async Image Loading:
 import logging
 from concurrent.futures import Future
 from functools import lru_cache
+from gettext import gettext as _
 from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk
 from pathlib import Path
 from .. import shared  # type: ignore
@@ -136,7 +137,10 @@ class PosterButton(Gtk.Box):
         self.badge_color_light = content.color
         self.year = content.release_date[0:4] if content.release_date else ''
         self.poster_path = content.poster_path
-        self.watched = content.watched
+        self.watched = content.completed if isinstance(content, SeriesModel) else content.watched
+        caught_up = isinstance(content, SeriesModel) and content.watched and content.is_open
+        self._watched_lbl.set_label(_('Up to Date'))
+        self._watched_lbl.set_visible(caught_up)
         self.status = content.status
         self.new_release = content.new_release
         self.soon_release = content.soon_release
@@ -261,6 +265,7 @@ class PosterButton(Gtk.Box):
         # Reset labels visibility
         self._year_lbl.set_visible(True)
         self._status_lbl.set_visible(True)
+        self._watched_lbl.set_visible(False)
 
     @Gtk.Template.Callback('_on_poster_btn_clicked')
     def _on_poster_btn_clicked(self, user_data: object | None) -> None:

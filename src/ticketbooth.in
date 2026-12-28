@@ -34,6 +34,8 @@ sys.path.insert(1, pkgdatadir)
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 locale.bindtextdomain('ticketbooth', localedir)
 locale.textdomain('ticketbooth')
+gettext.bindtextdomain('ticketbooth', localedir)
+gettext.textdomain('ticketbooth')
 gettext.install('ticketbooth', localedir)
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 from .library_archive import LIBRARY_ID, read_manifest, read_manual_ids
 from .library_schema import has_manual_ids
+from .series_progress import normalize_progress
 from .title_source import from_library
 
 
@@ -248,24 +249,6 @@ def _plan(base, local, incoming):
     return report, updates, changed_shows
 
 
-def _refresh_series(db, changed_shows):
-    """One pass over all receiving episodes, including unmatched local ones."""
-    rows = db.execute('SELECT show_id, min(watched IS 1) FROM episodes GROUP BY show_id')
-    for identifier, watched in rows:
-        if str(identifier) not in changed_shows:
-            continue
-        # Follow desktop completion behavior without copying notification settings.
-        result = db.execute('UPDATE series SET watched = ?, '
-                            'new_release = CASE WHEN ? THEN 0 ELSE new_release END, '
-                            'soon_release = CASE WHEN ? THEN 0 ELSE soon_release END WHERE id = ?',
-                            (watched, watched, watched, str(identifier)))
-        if result.rowcount != 1:
-            raise ValueError('Could not refresh local series')
-        changed_shows.remove(str(identifier))
-    if changed_shows:
-        raise ValueError('Missing local series progress')
-
-
 def compare_libraries(base: Path, local: Path, incoming: Path) -> dict:
     """Plan a merge without returning private values or changing any input."""
     report, _, _ = _plan(_archive_titles(base, 'base'), _archive_titles(local, 'local'),
@@ -294,7 +277,7 @@ def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
                 if db.execute(statement, params).rowcount != 1:
                     raise ValueError('Could not update matching local title')
             if changed_shows:
-                _refresh_series(db, changed_shows)
+                normalize_progress(db, changed_shows, mark_notification_read=True)
             if updates:
                 # Independent edits can exceed the limit together. Don't leave a
                 # library that this command can no longer read on the next run.
