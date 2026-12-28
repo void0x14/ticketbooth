@@ -158,6 +158,18 @@ are never copied or changed.
   omitted by that exporter use placeholders. A damaged version 2 picture
   aborts the database merge; an incomplete export does not replace a backup.
 
+### Episode air dates
+
+Expand a season to see when each episode aired or is due. **Today** refers
+to the local calendar date, not a confirmed broadcast time or streaming
+availability. The date does not change watch progress. Older libraries,
+manual episodes and episodes without a valid date show **Air date unknown**.
+Refresh an existing TMDB series to fetch dates with its season details.
+
+Version 2 ZIPs may carry an optional top-level `episode_air_dates` map of
+TMDB episode IDs to `YYYY-MM-DD` dates. Older readers ignore this map and
+drop it on re-export. Episode rows themselves are unchanged.
+
 ### Compatibility of manual titles
 
 Opening the desktop library or successfully importing a ZIP initializes

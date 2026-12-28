@@ -272,6 +272,9 @@ class TicketboothWindow(Adw.ApplicationWindow):
             shared.schema.set_boolean('db-needs-update', False)
             return
             
+        # Existing libraries also need the optional episode date table before
+        # either the migration view or the normal library loads any seasons.
+        local.create_series_table()
         db_needs_update = shared.schema.get_boolean('db-needs-update')
         if db_needs_update:
             logging.info('Start db update')

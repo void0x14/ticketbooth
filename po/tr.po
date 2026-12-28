@@ -1317,6 +1317,25 @@ msgstr ""
 msgid "These updates affect {count_series} TV serie"
 msgstr ""
 
+#: src/widgets/episode_row.py
+msgid "Air date unknown"
+msgstr "Yayın tarihi bilinmiyor"
+
+#: src/widgets/episode_row.py
+#, python-brace-format
+msgid "Aired · {date}"
+msgstr "Yayımlandı · {date}"
+
+#: src/widgets/episode_row.py
+#, python-brace-format
+msgid "Today · {date}"
+msgstr "Bugün · {date}"
+
+#: src/widgets/episode_row.py
+#, python-brace-format
+msgid "Upcoming · {date}"
+msgstr "Yakında · {date}"
+
 #: src/widgets/episode_row.py:267 src/widgets/season_expander.py:141
 #, fuzzy, python-brace-format
 msgctxt "alert dialog heading"
