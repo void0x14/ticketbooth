@@ -34,7 +34,7 @@ sys.path.insert(1, pkgdatadir)
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 locale.bindtextdomain('ticketbooth', localedir)
 locale.textdomain('ticketbooth')
-# The folder chooser mixes Blueprint strings with Python gettext callbacks.
+# The folder chooser and import dialogs share Blueprint’s gettext catalogs.
 gettext.bindtextdomain('ticketbooth', localedir)
 gettext.textdomain('ticketbooth')
 gettext.install('ticketbooth', localedir)
