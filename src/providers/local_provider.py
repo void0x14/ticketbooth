@@ -384,10 +384,16 @@ class LocalProvider:
     def prepare_library() -> None:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
+            version, = connection.execute('PRAGMA user_version').fetchone()
+            if version >= series_progress.DB_VERSION and library_schema.has_manual_episode_ids(connection):
+                return
             connection.execute('BEGIN IMMEDIATE')
             if not library_schema.has_manual_episode_ids(connection):
                 library_schema.prepare_manual_ids(connection)
-            series_progress.normalize_progress(connection)
+            version, = connection.execute('PRAGMA user_version').fetchone()
+            if version < series_progress.DB_VERSION:
+                series_progress.normalize_progress(connection)
+                connection.execute(f'PRAGMA user_version = {series_progress.DB_VERSION}')
 
     @staticmethod
     def manual_series_identity(series_id: str):

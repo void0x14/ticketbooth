@@ -7,6 +7,7 @@ from itertools import chain, groupby
 
 
 _RUNNING = {'returning series', 'in production', 'planned', 'pilot'}
+DB_VERSION = 1  # First database revision with release-aware watch summaries.
 
 
 def series_is_open(in_production, status, next_air_date, manual):
