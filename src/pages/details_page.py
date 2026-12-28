@@ -326,7 +326,8 @@ class DetailsView(Adw.NavigationPage):
                     self._format_runtime(self.content.runtime))
                 self._chip2_lbl.set_tooltip_text(_("Runtime of Movie"))
 
-            if not self.content.manual and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now():
+            if (not self.content.manual and self.content.release_date
+                    and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now()):
                 self._notify_group.set_visible(True)
                 self._notify_group.set_active(
                     0 if local.get_notification_list_status(self.content.id, movie=True) else 1)
@@ -484,8 +485,7 @@ class DetailsView(Adw.NavigationPage):
                 season_idx = idx
 
         # compare if the episode clicked was the newest released episode if this is the case set new_release to False
-        if (season_idx+1) == int(self.content.last_episode_number.split('.')[0]) \
-                and data[2].number == int(self.content.last_episode_number.split('.')[1]):
+        if self.content.last_episode_number == f'{data[1].number}.{data[2].number}':
             local.set_new_release_status(self.content.id, False)
 
         if not self.mobile:
@@ -550,7 +550,7 @@ class DetailsView(Adw.NavigationPage):
                 episode.id, set_to_watched)  # type: ignore
 
         # if the season in which the last aired episode is in is clicked as watched remove new_release
-        if season_idx == int(self.content.last_episode_number.split('.')[0]):
+        if (self.content.last_episode_number or '').startswith(f'{data[1].number}.'):
             local.set_new_release_status(self.content.id, False)
 
         # Update episode rows

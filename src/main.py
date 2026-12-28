@@ -21,6 +21,7 @@ import sys
 from gettext import gettext as _
 from gettext import pgettext as C_
 from typing import Callable
+from pathlib import Path
 from datetime import datetime 
 import threading
 
@@ -42,6 +43,7 @@ from .widgets.poster_button import PosterButton
 from .widgets.search_result_row import SearchResultRow
 from .window import TicketboothWindow
 from .providers.local_provider import LocalProvider as local
+from .providers.seriesguide import ImportSummary, import_seriesguide
 
 class TicketboothApplication(Adw.Application):
     """The main application singleton class."""
@@ -102,6 +104,7 @@ class TicketboothApplication(Adw.Application):
         self.create_action('preferences', self.on_preferences_action, ['<primary>comma'])
         self.create_action('export', self.do_export)
         self.create_action('import', self.do_import)
+        self.create_action('import-seriesguide', self.do_import)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -296,61 +299,47 @@ class TicketboothApplication(Adw.Application):
             logging.info("Export failed")
 
 
-    def do_import(self, new_state: None, source: Gtk.Widget) -> None:
-        """
-        Callback for the app.import action
-
-        Args:
-            new_state (None): the new state of the action
-            source (Gtk.Widget): the widget that triggered the action
-
-        Returns:
-            None
-        """
+    def do_import(self, action: Gio.SimpleAction, parameter: GLib.Variant | None) -> None:
+        """Choose an archive for the requested import format."""
 
         logging.info('Import requested')
         logging.info('Opening file dialog to select import location')
+        seriesguide = action.get_name() == 'import-seriesguide'
         dialog = Gtk.FileDialog.new()
         dialog.set_modal(True)
+        if seriesguide:
+            dialog.set_title(_("Open a SeriesGuide Movies or Shows JSON file"))
 
         file_filter_store = Gio.ListStore.new(Gtk.FileFilter)
         file_filter = Gtk.FileFilter()
-        file_filter.add_suffix("zip")
+        file_filter.add_suffix("json" if seriesguide else "zip")
         file_filter_store.append(file_filter)
 
         dialog.set_filters(file_filter_store)
-        dialog.open(self.props.active_window, None, self._on_file_open_complete, None)
+        dialog.open(self.props.active_window, None, self._on_file_open_complete, seriesguide)
 
     def _on_file_open_complete(self,
                                source: Gtk.Widget,
                                result: Gio.AsyncResult,
-                               user_data: object | None) -> None:
-        """
-        Callback for the file dialog.
-        Finishes the file selection and, if successfull, asks for confirmation
-
-        Args:
-            source (Gtk.Widget): caller widget
-            result (Gio.AsyncResult): a Gio.AsyncResult
-            user_data (object or None): additional data passed to the callback
-
-        Returns:
-            None
-        """
+                               seriesguide: bool) -> None:
+        """Ask for confirmation with the merge policy for the selected format."""
 
         try:
             archive = source.open_finish(result)
 
             dialog = Adw.AlertDialog.new(
                 heading=_("Confirm Import?"),
-                body=_("Importing a library will merge it with the current library. This action cannot be undone and in case of conflicts, the new data will be kept."),
+                body=(_("Add SeriesGuide titles and watched marks. Existing notes and watched marks are kept. Titles without matching TMDB IDs are skipped.")
+                      if seriesguide else
+                      _("Importing a library will merge it with the current library. This action cannot be undone and in case of conflicts, the new data will be kept.")),
             )
             dialog.add_response('cancel', C_('alert dialog action', '_Cancel'))
             dialog.add_response('import', C_('alert dialog action', '_Import'))
             dialog.set_default_response('import')
             dialog.set_close_response('cancel')
             dialog.set_response_appearance('import', Adw.ResponseAppearance.SUGGESTED)
-            dialog.choose(self.props.active_window, None, self._on_import_alert_dialog_choose, archive.get_path())
+            dialog.choose(self.props.active_window, None, self._on_import_alert_dialog_choose,
+                          archive.get_path(), seriesguide)
 
         except GLib.GError:
             logging.info("Import cancelled")
@@ -358,30 +347,35 @@ class TicketboothApplication(Adw.Application):
     def _on_import_alert_dialog_choose(self,
                                        source: GObject.Object | None,
                                        result: Gio.AsyncResult,
-                                       user_data: object | None) -> None:
-        """
-        Callback for the import confirmation dialog.
-        If the user confirms the import, the import process is started.
-
-        Args:
-            dialog (Adw.AlertDialog): the dialog that triggered the response
-            response (int): the response code
-
-        Returns:
-            None
-        """
+                                       path: str,
+                                       seriesguide: bool) -> None:
+        """Run the chosen importer in the background after confirmation."""
         result = Adw.AlertDialog.choose_finish(source, result)
 
         if result == 'cancel':
             logging.info("Import cancelled")
             return
 
+        summary = None
+
+        def run_import(_activity):
+            nonlocal summary
+            if not seriesguide:
+                return local.import_data(path)
+            try:
+                summary = import_seriesguide(shared.data_dir, Path(path), shared.PREFIX)
+                local.get_language_by_code.cache_clear()
+                return True
+            except Exception:
+                logging.exception('[db] SeriesGuide import failed')
+                return False
+
         BackgroundQueue.add(
             activity=BackgroundActivity(
                 activity_type=ActivityType.ADD,
                 title=C_('Background activity title', 'Importing library'),
-                task_function=lambda _: local.import_data(user_data)),
-            on_done=self._on_import_done
+                task_function=run_import),
+            on_done=lambda *args: self._on_import_done(*args, seriesguide, summary)
         )
 
 
@@ -389,7 +383,9 @@ class TicketboothApplication(Adw.Application):
                      source: GObject.Object,
                      result: Gio.AsyncResult,
                      cancellable: Gio.Cancellable,
-                     activity: BackgroundActivity):
+                     activity: BackgroundActivity,
+                     seriesguide: bool,
+                     summary: ImportSummary | None):
         """Callback to complete async activity"""
 
         result = activity.activity_finish(result, activity)
@@ -402,10 +398,14 @@ class TicketboothApplication(Adw.Application):
         if result:
             self.props.active_window.activate_action('win.refresh', None)
             logging.info("Import completed successfully")
-            dialog = Adw.AlertDialog.new(
-                heading=_("Import Completed"),
-                body=_("The library has been imported successfully."),
-            )
+            body = _("The library has been imported successfully.")
+            if summary:
+                body = _("Movies added: {movies}\nShows added: {shows}\nEpisodes added: {episodes}\n"
+                         "Watch marks merged: {marks}\nNotes merged: {notes}\n"
+                         "Titles skipped for missing TMDB IDs: {skipped}").format(
+                    movies=summary.movies_added, shows=summary.shows_added, episodes=summary.episodes_added,
+                    marks=summary.watch_marks_merged, notes=summary.notes_merged, skipped=summary.titles_skipped)
+            dialog = Adw.AlertDialog.new(heading=_("Import Completed"), body=body)
             dialog.set_close_response('ok')
             dialog.add_response('ok', C_('alert dialog action', '_OK'))
             dialog.set_default_response('ok')
@@ -413,7 +413,9 @@ class TicketboothApplication(Adw.Application):
         else:
             dialog = Adw.AlertDialog.new(
                 heading=_("Import failed"),
-                body=_("Please check the selected archive and try again. Only archives created by Ticket Booth are supported."),
+                body=(_("Select a valid SeriesGuide Movies or Shows JSON export. Conflicting IDs or invalid records cancel the entire import.")
+                      if seriesguide else
+                      _("Please check the selected archive and try again. Only archives created by Ticket Booth are supported.")),
             )
             dialog.set_close_response('ok')
             dialog.add_response('ok', C_('alert dialog action', '_OK'))

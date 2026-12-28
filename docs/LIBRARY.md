@@ -5,6 +5,37 @@ then use **Import** on the receiving device. Transfer the closed ZIP through
 your own storage, not the live SQLite database. The ZIP contains notes and
 watch history in clear text. Ticket Booth does not send it to a service.
 
+## Import from SeriesGuide
+
+Export **Movies** and **Shows** in SeriesGuide. In Ticket Booth choose
+**Import from SeriesGuide…** from the main menu, select one JSON file and
+confirm. Repeat for the other file. The regular **Import** action is still
+for Ticket Booth ZIPs. With the app closed, the same importer works without
+a display:
+
+    ticketbooth --import-seriesguide /path/to/seriesguide-movies.json
+    ticketbooth --import-seriesguide /path/to/seriesguide-shows.json
+
+Both paths report how many movies, shows and episodes were added, watch
+marks and notes merged, and titles skipped. Back up first. Each file is a
+separate transaction: conflicting identities, duplicate records or malformed
+input cancel that file, not a previous import.
+
+- All movies in the export enter the library. Collection and watchlist
+  membership are not separate lists in Ticket Booth. Only a watched flag
+  counts as watched; a skipped episode is not watched.
+- Matching TMDB IDs add progress without unwatching anything. Local metadata
+  and nonempty notes win. Shows can gain new seasons and episodes. A movie
+  and a show with the same numeric ID remain separate.
+- Use full [SeriesGuide exports](https://github.com/UweTrottmann/SeriesGuide/blob/dev/docs/backup-json-schema.md),
+  not Lists or minimal import templates. Ticket Booth does not guess by title
+  or convert TVDB or IMDb numbers to TMDB IDs. A legacy title, including a
+  show with unmapped children, is skipped as a unit rather than importing
+  incomplete watch progress.
+- The importer makes no network requests. New titles use placeholder artwork
+  until you refresh their metadata. Ratings, play counts, custom lists and
+  notification settings are not transferred.
+
 ## Without a display
 
 The installed launcher uses the same transfer code as the app, without

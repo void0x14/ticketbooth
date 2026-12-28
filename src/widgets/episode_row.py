@@ -118,6 +118,7 @@ class EpisodeRow(Adw.PreferencesRow):
             self._still_picture.set_file(Gio.File.new_for_uri(self.still_uri))
             
         self._title_lbl.set_text(f'{self.episode_number}. {self.title}')
+        self._runtime_lbl.set_visible(self.runtime > 0)
         self._runtime_lbl.set_text(self._format_runtime(self.runtime))
 
         if self.small_controls:
