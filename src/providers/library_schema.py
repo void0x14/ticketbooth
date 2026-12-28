@@ -172,6 +172,13 @@ def prepare_library(db):
         prepare_manual_ids(db)
 
 
+def prepare_series_indexes(db):
+    """Support ordered child lookups and cascades on new and existing libraries."""
+    db.execute('CREATE INDEX IF NOT EXISTS seasons_by_show ON seasons(show_id, number)')
+    db.execute('CREATE INDEX IF NOT EXISTS episodes_by_season '
+               'ON episodes(show_id, season_number, number)')
+
+
 def format_manual_id(number):
     """Do not allocate a local ID that the archive format cannot represent."""
     if not 0 <= number < 10**18:
