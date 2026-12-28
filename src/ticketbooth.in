@@ -39,15 +39,16 @@ gettext.install('ticketbooth', localedir)
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else None
     transfer_commands = ('--export-library', '--import-library')
-    query_commands = ('--list-library', '--search-library', '--inspect-library', '--compare-library')
-    if command in transfer_commands + query_commands:
+    json_commands = ('--list-library', '--search-library', '--inspect-library',
+                     '--compare-library', '--apply-library-edits')
+    if command in transfer_commands + json_commands:
         from pathlib import Path
 
         directory = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share') / '@app_id@'
-        if command in query_commands:
-            from src.providers.library_query import run_query
+        if command in json_commands:
+            from src.providers.library_query import run_json_command
 
-            sys.exit(run_query(directory, command, sys.argv[2:]))
+            sys.exit(run_json_command(directory, command, sys.argv[2:]))
 
         from src.providers.library_archive import export_library, import_library
 

@@ -61,8 +61,8 @@ again, then compare all three files in this order:
 
 This reads the ZIP manifests only. It never opens a live library, extracts
 pictures, rewrites a ZIP or applies changes. It cannot verify that you picked
-the right common base. **Import still replaces matching titles**, so preserve
-local edits separately before importing.
+the right common base. **Import still replaces matching titles**. To keep
+independent edits, use [Apply compatible edits](#apply-compatible-edits) instead.
 
 For example, if you edited a note here and marked the movie watched on the
 other device, the movie's `fields` will be
@@ -90,6 +90,39 @@ imported. A missing or unreadable manifest returns a nonzero status. The
 comparison reads up to 16 MiB of manifest data and 10,000 titles per ZIP;
 larger manifests or title counts fail instead of returning a partial report.
 These limits do not apply to normal import or export.
+
+## Apply compatible edits
+
+Close Ticket Booth on the receiving device and back up its library. Use the
+**last export both devices shared** as the first argument and the other
+device's new export as the second. The command cannot verify their history;
+using the wrong base can overwrite changes.
+
+    ticketbooth --apply-library-edits base.zip incoming.zip
+
+No third export or saved comparison report is needed. Ticket Booth reads
+both manifests first, then compares them with the current receiving library
+and applies edits in one SQLite transaction. It checks again even if you
+previewed the edits earlier. Neither ZIP is changed.
+
+For each movie or series note and each movie watch flag, the incoming value
+is written only when the local value still matches the base. Local-only and
+identical edits stay as they are. For example, a local note and a remote
+movie watch change both survive. Repeating the same operation immediately
+applies zero fields.
+
+- **Status 0:** the JSON comparison report adds `applied`, the number of
+  fields written. Check `unresolved`: missing records and unknown identities
+  are skipped, never added or deleted. No series progress, episodes, artwork
+  or other metadata is copied.
+- **Status 3:** at least one field conflicts. The report identifies all such
+  fields without printing notes. **Nothing is written**, including otherwise
+  compatible fields; `applied` is zero. Reconcile the conflicting values on
+  the devices before trying again.
+- **Status 1:** a read or write failed. The receiving library must already
+  exist. The comparison limits above apply to each ZIP; the receiving
+  library is limited to 10,000 titles and 16 MiB of notes before and
+  after the operation. Exceeding either limit cancels the transaction.
 
 ## Merge and archive format
 

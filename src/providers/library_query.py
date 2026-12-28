@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Read local watchlists without loading the desktop or a metadata provider."""
+"""JSON library commands without loading the desktop or a metadata provider."""
 
 import argparse
 import json
@@ -85,17 +85,21 @@ def inspect_library(directory: Path, kind: str, identifier: str) -> dict:
         return title
 
 
-def run_query(directory: Path, command: str, args: list[str]) -> int:
+def run_json_command(directory: Path, command: str, args: list[str]) -> int:
     parser = argparse.ArgumentParser(prog=f'ticketbooth {command}')
     if command == '--search-library':
         parser.add_argument('query', help='part of a title or original title')
     elif command == '--inspect-library':
         parser.add_argument('kind', choices=_TABLES)
         parser.add_argument('id', help='ID from the library list or search')
-    elif command == '--compare-library':
-        parser.description = 'Compare notes and movie watch state in three ZIPs without importing.'
+    elif command in ('--compare-library', '--apply-library-edits'):
+        parser.description = ('Compare notes and movie watch state in three ZIPs without importing.'
+                              if command == '--compare-library' else
+                              'Apply compatible notes and movie watch state to the current library. '
+                              'Close Ticket Booth first. A conflict cancels all edits.')
         parser.add_argument('base', type=Path, help='last shared export')
-        parser.add_argument('local', type=Path, help='local export')
+        if command == '--compare-library':
+            parser.add_argument('local', type=Path, help='local export')
         parser.add_argument('incoming', type=Path, help='export from the other device')
     options = parser.parse_args(args)
     try:
@@ -103,6 +107,10 @@ def run_query(directory: Path, command: str, args: list[str]) -> int:
             from .library_compare import compare_libraries
 
             result = compare_libraries(options.base, options.local, options.incoming)
+        elif command == '--apply-library-edits':
+            from .library_compare import apply_library_edits
+
+            result = apply_library_edits(directory, options.base, options.incoming)
         elif command == '--inspect-library':
             result = inspect_library(directory, options.kind, options.id)
         else:
@@ -110,4 +118,6 @@ def run_query(directory: Path, command: str, args: list[str]) -> int:
     except (OSError, sqlite3.Error, ValueError) as error:
         parser.exit(1, f'ticketbooth: {error}\n')
     sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False) + '\n').encode('utf-8'))
+    if command == '--apply-library-edits' and result['conflicts']:
+        return 3
     return 0
