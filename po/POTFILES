@@ -8,6 +8,8 @@ src/preferences.py
 src/window.py
 
 src/dialogs/add_manual_dialog.py
+src/dialogs/griffith_import.py
+src/providers/griffith.py
 src/dialogs/add_tmdb_dialog.py
 src/dialogs/edit_season_dialog.py
 src/dialogs/nextcloud_dialog.py

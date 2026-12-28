@@ -29,6 +29,7 @@ from gi.repository import Adw, Gio, GObject, Gtk, GLib
 from . import shared  # type: ignore
 from .models.search_result_model import SearchResultModel
 from .preferences import PreferencesDialog
+from .dialogs.griffith_import import choose_griffith_file
 from .views.content_view import ContentView
 from .pages.details_page import DetailsView
 from .views.first_run_view import FirstRunView
@@ -105,6 +106,7 @@ class TicketboothApplication(Adw.Application):
         self.create_action('nextcloud', self.do_nextcloud)
         shared.schema.bind('offline-mode', self.lookup_action('nextcloud'),
                            'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        self.create_action('import-griffith', choose_griffith_file)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -423,7 +425,7 @@ class TicketboothApplication(Adw.Application):
         else:
             dialog = Adw.AlertDialog.new(
                 heading=_("Import failed"),
-                body=_("Please check the selected archive and try again. Only archives created by Ticket Booth are supported."),
+                body=_("Please check the selected archive and try again. For Griffith files, choose Import from Griffith."),
             )
             dialog.set_close_response('ok')
             dialog.add_response('ok', C_('alert dialog action', '_OK'))

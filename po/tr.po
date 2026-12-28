@@ -166,7 +166,6 @@ msgstr ""
 
 #: src/main.py:196 src/main.py:332 src/widgets/episode_row.py:272
 #: src/widgets/season_expander.py:146
-#, fuzzy
 msgctxt "alert dialog action"
 msgid "_Cancel"
 msgstr "İ_ptal"
@@ -191,7 +190,6 @@ msgstr ""
 
 #: src/main.py:267 src/main.py:277 src/main.py:408 src/main.py:417
 #: src/preferences.py:256 src/window.py:235
-#, fuzzy
 msgctxt "alert dialog action"
 msgid "_OK"
 msgstr "Tamam"
@@ -217,7 +215,7 @@ msgstr ""
 #: src/main.py:333
 msgctxt "alert dialog action"
 msgid "_Import"
-msgstr ""
+msgstr "İçe _Aktar"
 
 #: src/main.py:366
 msgctxt "Background activity title"
@@ -226,7 +224,7 @@ msgstr ""
 
 #: src/main.py:404
 msgid "Import Completed"
-msgstr ""
+msgstr "İçe Aktarma Tamamlandı"
 
 #: src/main.py:405
 msgid "The library has been imported successfully."
@@ -234,13 +232,73 @@ msgstr ""
 
 #: src/main.py:413
 msgid "Import failed"
-msgstr ""
+msgstr "İçe aktarma başarısız"
 
 #: src/main.py:414
 msgid ""
-"Please check the selected archive and try again. Only archives created by "
-"Ticket Booth are supported."
-msgstr ""
+"Please check the selected archive and try again. For Griffith files, choose "
+"Import from Griffith."
+msgstr "Arşivi denetleyip yeniden deneyin. Griffith dosyaları için Griffith’ten İçe Aktar’ı seçin."
+
+#: src/ui/views/main_view.blp
+msgid "Import from _Griffith…"
+msgstr "_Griffith’ten İçe Aktar…"
+
+#: src/dialogs/griffith_import.py
+msgid "Import from Griffith"
+msgstr "Griffith’ten İçe Aktar"
+
+#: src/dialogs/griffith_import.py
+msgid "Griffith exports and backups (CSV, XML, ZIP)"
+msgstr "Griffith dışa aktarımları ve yedekleri (CSV, XML, ZIP)"
+
+#: src/dialogs/griffith_import.py
+msgid "Reading Griffith movies"
+msgstr "Griffith filmleri okunuyor"
+
+#: src/dialogs/griffith_import.py
+msgid "Importing Griffith movies"
+msgstr "Griffith filmleri içe aktarılıyor"
+
+#: src/dialogs/griffith_import.py
+msgid "No New Movies"
+msgstr "Yeni Film Yok"
+
+#: src/dialogs/griffith_import.py
+msgid "Already imported from Griffith: {count}"
+msgstr "Griffith’ten daha önce aktarılan: {count}"
+
+#: src/dialogs/griffith_import.py
+msgid "Movies added: {added}\nAlready imported: {skipped}"
+msgstr "Eklenen film: {added}\nDaha önce aktarılan: {skipped}"
+
+#: src/dialogs/griffith_import.py
+msgid "Could not save the movies. No changes were made."
+msgstr "Filmler kaydedilemedi. Kitaplık değişmedi."
+
+#: src/dialogs/griffith_import.py
+msgid "New movies: {count}\nAlready imported: {skipped}"
+msgstr "Yeni film: {count}\nDaha önce aktarılan: {skipped}"
+
+#: src/dialogs/griffith_import.py
+msgid "Movies will be added as manual entries without artwork. Existing entries will not change."
+msgstr "Filmler afişsiz, elle girilmiş kayıtlar olarak eklenecek. Mevcut kayıtlar değişmeyecek."
+
+#: src/dialogs/griffith_import.py
+msgid "Import from Griffith?"
+msgstr "Griffith’ten içe aktarılsın mı?"
+
+#: src/dialogs/griffith_import.py
+msgid "Choose a full Griffith export (UTF-8 CSV or XML) or a Griffith SQLite backup (ZIP). Check the file for missing or invalid movie data. No changes were made."
+msgstr "Griffith’in tam dışa aktarımını (UTF-8 CSV veya XML) ya da SQLite yedeğini (ZIP) seçin. Dosyada eksik veya geçersiz film bilgisi olup olmadığını denetleyin. Kitaplık değişmedi."
+
+#: src/dialogs/add_manual_dialog.py
+msgid "Unknown"
+msgstr "Bilinmiyor"
+
+#: src/providers/griffith.py
+msgid "No language"
+msgstr "Dil yok"
 
 #: src/preferences.py:253
 msgctxt "message dialog heading"
@@ -1075,11 +1133,11 @@ msgstr "_Yenile"
 
 #: src/ui/views/main_view.blp:222
 msgid "_Import"
-msgstr ""
+msgstr "İçe _Aktar"
 
 #: src/ui/views/main_view.blp:227
 msgid "_Export"
-msgstr ""
+msgstr "_Dışa Aktar"
 
 #: src/ui/views/main_view.blp:252
 msgid "From The Movie Database (TMDB)"

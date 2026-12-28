@@ -65,6 +65,11 @@ if __name__ == '__main__':
 
     import gi
 
+    # The import dialogs use gettext.gettext / pgettext, not builtins._.
+    # Point Python at the same catalogs as the Blueprint menu labels.
+    gettext.bindtextdomain('ticketbooth', localedir)
+    gettext.textdomain('ticketbooth')
+
     from gi.repository import Gio
     resource = Gio.Resource.load(os.path.join(pkgdatadir, 'ticketbooth.gresource'))
     resource._register()

@@ -350,7 +350,7 @@ def import_library(directory: Path, source: Path, prefix: str, *, sync=None) -> 
             for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
                               library_schema.SEASONS, library_schema.EPISODES):
                 db.execute(statement)
-            library_schema.prepare_manual_ids(db)
+            library_schema.prepare_library(db)
             _check_destination_identities(db, identities, groups)
             if sync is not None:
                 # A sync applies the approved edits and inserts new titles in
