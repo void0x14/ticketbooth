@@ -8,15 +8,14 @@ import logging
 import os
 import shutil
 import sqlite3
-import zipfile
-import shutil
-import json
-from typing import List, Dict, Any
+from typing import List
 from pathlib import Path
 from PIL import Image, ImageStat
 from datetime import datetime, timedelta
 
 from .. import shared  # type: ignore
+from . import library_schema
+from .library_archive import export_library, import_library, next_manual_id
 from ..models.episode_model import EpisodeModel
 from ..models.language_model import LanguageModel
 from ..models.movie_model import MovieModel
@@ -102,33 +101,7 @@ class LocalProvider:
 
         with sqlite3.connect(shared.db) as connection:
             logging.debug('[db] Create movie table')
-            sql = """CREATE TABLE IF NOT EXISTS movies (
-                        activate_notification BOOLEAN,
-                        add_date TEXT,
-                        backdrop_path TEXT,
-                        budget INTEGER,
-                        color BOOLEAN,
-                        genres TEXT,
-                        id TEXT PRIMARY KEY,
-                        manual BOOLEAN,
-                        notes TEXT,
-                        new_release BOOLEAN,
-                        original_language TEXT,
-                        original_title TEXT,
-                        overview TEXT,
-                        poster_path TEXT,
-                        recent_change BOOLEAN,
-                        release_date TEXT,
-                        revenue INTEGER,
-                        runtime INTEGER,
-                        soon_release BOOLEAN,
-                        status TEXT,
-                        tagline TEXT,
-                        title TEXT,
-                        watched BOOLEAN,
-                        FOREIGN KEY (original_language) REFERENCES languages (iso_639_1)
-                     );"""
-            connection.cursor().execute(sql)
+            connection.execute(library_schema.MOVIES)
             connection.commit()
 
     @staticmethod
@@ -145,61 +118,9 @@ class LocalProvider:
 
         with sqlite3.connect(shared.db) as connection:
             logging.debug('[db] Create series, seasons, and episodes tables')
-            series_sql = """CREATE TABLE IF NOT EXISTS series (
-                            add_date TEXT,
-                            backdrop_path TEXT,
-                            color BOOLEAN,
-                            created_by TEXT,
-                            episodes_number INT,
-                            genres TEXT,
-                            id TEXT PRIMARY KEY,
-                            in_production BOOLEAN,
-                            last_air_date TEXT,
-                            last_episode_number TEXT,
-                            manual BOOLEAN,
-                            next_air_date TEXT,
-                            new_release BOOLEAN,
-                            notes TEXT,
-                            original_language TEXT,
-                            original_title TEXT,
-                            overview TEXT,
-                            poster_path TEXT,
-                            recent_change BOOLEAN,
-                            release_date TEXT,
-                            seasons_number INT,
-                            soon_release BOOLEAN,
-                            status TEXT,
-                            tagline TEXT,
-                            title TEXT,
-                            watched BOOLEAN,
-                            activate_notification BOOLEAN,
-                            FOREIGN KEY (original_language) REFERENCES languages (iso_639_1)
-                        );"""
-            seasons_sql = """CREATE TABLE IF NOT EXISTS seasons (
-                                episodes_number INTEGER,
-                                id TEXT PRIMARY KEY,
-                                number INTEGER,
-                                overview TEXT,
-                                poster_path TEXT,
-                                title TEXT,
-                                show_id INTERGER,
-                                FOREIGN KEY (show_id) REFERENCES series (id) ON DELETE CASCADE
-                            );"""
-            episodes_sql = """CREATE TABLE IF NOT EXISTS episodes (
-                                id TEXT PRIMARY KEY,
-                                number INTEGER,
-                                overview TEXT,
-                                runtime INTEGER,
-                                season_number INTEGER,
-                                show_id INTEGER,
-                                still_path TEXT,
-                                title TEXT,
-                                watched BOOLEAN,
-                                FOREIGN KEY (show_id) REFERENCES series (id) ON DELETE CASCADE
-                            );"""
-            connection.cursor().execute(series_sql)
-            connection.cursor().execute(seasons_sql)
-            connection.cursor().execute(episodes_sql)
+            connection.execute(library_schema.SERIES)
+            connection.execute(library_schema.SEASONS)
+            connection.execute(library_schema.EPISODES)
             connection.commit()
 
     @staticmethod
@@ -441,11 +362,7 @@ class LocalProvider:
 
         with sqlite3.connect(shared.db) as connection:
             logging.debug('[db] Create languages table')
-            sql = """CREATE TABLE IF NOT EXISTS languages (
-                        iso_639_1 TEXT PRIMARY KEY,
-                        name TEXT NOT NULL
-                     );"""
-            connection.cursor().execute(sql)
+            connection.execute(library_schema.LANGUAGES)
             connection.commit()
 
     @staticmethod
@@ -1192,13 +1109,7 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = "SELECT id FROM movies WHERE id LIKE 'M-%' ORDER BY id DESC;"
-            result = connection.cursor().execute(sql).fetchone()
-            if result:
-                l = result[0].split('-')
-                return f'{l[0]}-{int(l[1])+1}'
-            else:
-                return 'M-1'
+            return next_manual_id(connection, "movies")
 
     @staticmethod
     def get_next_manual_series() -> str:
@@ -1213,13 +1124,7 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = "SELECT id FROM series WHERE id LIKE 'M-%' ORDER BY id DESC;"
-            result = connection.cursor().execute(sql).fetchone()
-            if result:
-                l = result[0].split('-')
-                return f'{l[0]}-{int(l[1])+1}'
-            else:
-                return 'M-1'
+            return next_manual_id(connection, "series")
 
     @staticmethod
     def get_next_manual_season() -> str:
@@ -1234,13 +1139,7 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = "SELECT id FROM seasons WHERE id LIKE 'M-%' ORDER BY id DESC;"
-            result = connection.cursor().execute(sql).fetchone()
-            if result:
-                l = result[0].split('-')
-                return f'{l[0]}-{int(l[1])+1}'
-            else:
-                return 'M-1'
+            return next_manual_id(connection, "seasons")
 
     @staticmethod
     def get_next_manual_episode() -> str:
@@ -1255,13 +1154,7 @@ class LocalProvider:
         """
 
         with sqlite3.connect(shared.db) as connection:
-            sql = "SELECT id FROM episodes WHERE id LIKE 'M-%' ORDER BY id DESC;"
-            result = connection.cursor().execute(sql).fetchone()
-            if result:
-                l = result[0].split('-')
-                return f'{l[0]}-{int(l[1])+1}'
-            else:
-                return 'M-1'
+            return next_manual_id(connection, "episodes")
 
     @staticmethod
     def get_language_by_name(name: str) -> LanguageModel | None:
@@ -1748,315 +1641,19 @@ class LocalProvider:
 
     @staticmethod
     def export_data(export_path: Path) -> bool:
-        """
-        Exports all database content and associated images to a zip file.
-
-        Args:
-            export_path (Path): Path where to save the export zip file
-
-        Returns:
-            bool: True if export successful, False otherwise
-        """
         try:
-            with zipfile.ZipFile(export_path, 'w') as archive:
-                # Export database content
-                data: Dict[str, Any] = {
-                    'movies': [],
-                    'series': []
-                }
-                
-                with sqlite3.connect(shared.db) as connection:
-                    connection.row_factory = sqlite3.Row
-                    
-                    # Export movies
-                    movies = connection.execute('SELECT * FROM movies').fetchall()
-                    for movie in movies:
-                        movie_dict = dict(movie)
-                        if movie_dict['poster_path'].startswith('file://'):
-                            poster_path = movie_dict['poster_path'][7:]
-                            if Path(poster_path).exists():
-                                try:
-                                    relative_path = Path(poster_path).relative_to(shared.data_dir)
-                                    archive.write(poster_path, f"images/{relative_path}")
-                                except ValueError:
-                                    pass
-                                    
-                        if movie_dict['backdrop_path'].startswith('file://'):
-                            backdrop_path = movie_dict['backdrop_path'][7:]
-                            if Path(backdrop_path).exists():
-                                try:
-                                    relative_path = Path(backdrop_path).relative_to(shared.data_dir)
-                                    archive.write(backdrop_path, f"images/{relative_path}")
-                                except ValueError:
-                                    pass
-                        data['movies'].append(movie_dict)
-
-                    # Export series and related data
-                    series = connection.execute('SELECT * FROM series').fetchall()
-                    for serie in series:
-                        serie_dict = dict(serie)
-                        
-                        # Add series poster/backdrop
-                        if serie_dict['poster_path'].startswith('file://'):
-                            poster_path = serie_dict['poster_path'][7:]
-                            if Path(poster_path).exists():
-                                try:
-                                    relative_path = Path(poster_path).relative_to(shared.data_dir)
-                                    archive.write(poster_path, f"images/{relative_path}")
-                                except ValueError:
-                                    pass
-                                    
-                        if serie_dict['backdrop_path'].startswith('file://'):
-                            backdrop_path = serie_dict['backdrop_path'][7:]
-                            if Path(backdrop_path).exists():
-                                try:
-                                    relative_path = Path(backdrop_path).relative_to(shared.data_dir)
-                                    archive.write(backdrop_path, f"images/{relative_path}")
-                                except ValueError:
-                                    pass
-                        
-                        # Add seasons
-                        seasons = connection.execute('SELECT * FROM seasons WHERE show_id = ?', 
-                                                (serie_dict['id'],)).fetchall()
-                        serie_dict['seasons'] = []
-                        
-                        for season in seasons:
-                            season_dict = dict(season)
-                            
-                            # Add season poster with series/season folder structure
-                            if season_dict['poster_path'] and season_dict['poster_path'].startswith('file://'):
-                                poster_path = season_dict['poster_path'][7:]
-                                if Path(poster_path).exists():
-                                    filename = Path(poster_path).name
-                                    archive.write(poster_path, 
-                                            f"images/series/{serie_dict['id']}/{season_dict['number']}/{filename}")
-                            
-                            # Add episodes
-                            episodes = connection.execute(
-                                'SELECT * FROM episodes WHERE show_id = ? AND season_number = ?',
-                                (serie_dict['id'], season_dict['number'])).fetchall()
-                            season_dict['episodes'] = []
-                            
-                            for episode in episodes:
-                                episode_dict = dict(episode)
-                                
-                                # Add episode still with series/season folder structure
-                                if episode_dict['still_path'] and episode_dict['still_path'].startswith('file://'):
-                                    still_path = episode_dict['still_path'][7:]
-                                    if Path(still_path).exists():
-                                        filename = Path(still_path).name
-                                        archive.write(still_path,
-                                                f"images/series/{serie_dict['id']}/{season_dict['number']}/{filename}")
-                                
-                                season_dict['episodes'].append(episode_dict)
-                                
-                            serie_dict['seasons'].append(season_dict)
-                                
-                        data['series'].append(serie_dict)
-
-                # Write the JSON data
-                archive.writestr('data.json', json.dumps(data, indent=2))
-                
-                return True
-                
-        except Exception as e:
-            logging.error(f'[db] Export failed: {str(e)}')
+            export_library(shared.data_dir, Path(export_path))
+            return True
+        except Exception:
+            logging.exception('[db] Export failed')
             return False
-        
+
     @staticmethod
     def import_data(import_path: Path) -> bool:
-        """
-        Imports database content and associated images from an export zip file.
-        Restores images to their original locations and handles duplicate IDs.
-        Overwrites existing entries if they have the same ID.
-
-        Args:
-            import_path (Path): Path to the zip file to import
-
-        Returns:
-            bool: True if import successful, False otherwise
-        """
         try:
-            logging.debug(f'[db] Starting import from {import_path}')
-            
-            with zipfile.ZipFile(import_path, 'r') as archive:
-                # Read the JSON data
-                json_data = archive.read('data.json').decode('utf-8')
-                logging.debug(f'[db] Read JSON data: {json_data[:100]}...') # Log first 100 chars
-                
-                data = json.loads(json_data)
-                if not data or 'movies' not in data or 'series' not in data:
-                    logging.error(f'[db] Invalid JSON data in import file')
-                    return False
-                
-                logging.debug(f'[db] Found {len(data["movies"])} movies and {len(data["series"])} series')
-                
-                with sqlite3.connect(shared.db) as connection:
-                    
-                    # Import movies
-                    for movie in data['movies']:
-                        # Handle movie images
-                        if movie['poster_path'].startswith('file://'):
-                            # SECURE PATH HANDLING
-                            raw_path = movie['poster_path'][7:]
-                            
-                            # We expect the path to be relative to data_dir in a portable backup
-                            # Logic: Find the subfolder (poster, background, etc)
-                            if 'poster' in raw_path:
-                                rel_path = 'poster/' + raw_path.split('poster/')[-1]
-                            elif 'background' in raw_path:
-                                rel_path = 'background/' + raw_path.split('background/')[-1]
-                            else:
-                                rel_path = Path(raw_path).name # Fallback to just filename
-                                
-                            if '..' in rel_path or rel_path.startswith('/'):
-                                continue
-                                
-                            target_file = shared.data_dir / rel_path
-                            target_file.parent.mkdir(parents=True, exist_ok=True)
-                            
-                            try:
-                                with archive.open(f"images/{rel_path}") as source, \
-                                     open(target_file, 'wb') as target:
-                                    shutil.copyfileobj(source, target)
-                            except KeyError:
-                                logging.warning(f"Image {rel_path} not found in archive")
-                                
-                        if movie['backdrop_path'].startswith('file://'):
-                            backdrop_filename = Path(movie['backdrop_path'][7:]).name
-                            relative_path = str(Path(movie['backdrop_path'][7:])).split('data/')[-1]
-                            target_dir = Path(shared.data_dir) / Path(relative_path).parent
-                            target_dir.mkdir(parents=True, exist_ok=True)
-                            
-                            with archive.open(f"images/{relative_path}") as source, \
-                                open(target_dir / backdrop_filename, 'wb') as target:
-                                shutil.copyfileobj(source, target)
-
-                        # Delete existing movie if present
-                        cursor = connection.cursor()
-                        sql = "SELECT COUNT(*) FROM movies WHERE id = ?"
-                        if cursor.execute(sql, (movie['id'],)).fetchone()[0] > 0:
-                            sql = "DELETE FROM movies WHERE id = ?"
-                            connection.execute(sql, (movie['id'],))
-
-                        # Handle manual movie IDs
-                        if movie['id'].startswith('M-'):
-                            movie['id'] = LocalProvider.get_next_manual_movie()
-
-                        # Insert movie
-                        columns = ', '.join(movie.keys())
-                        placeholders = ', '.join(['?' for _ in movie])
-                        sql = f"INSERT INTO movies ({columns}) VALUES ({placeholders})"
-                        connection.execute(sql, list(movie.values()))
-
-                    # Import series
-                    for serie in data['series']:
-                        seasons = serie.pop('seasons')
-                        
-                        # Handle series images
-                        if serie['poster_path'].startswith('file://'):
-                            raw_path = serie['poster_path'][7:]
-                            if 'data/' in raw_path:
-                                relative_path_str = raw_path.split('data/')[-1]
-                                relative_path = Path(relative_path_str)
-                                if relative_path.is_absolute() or '..' in relative_path_str:
-                                    continue
-                                    
-                                target_file = shared.data_dir / relative_path
-                                target_file.parent.mkdir(parents=True, exist_ok=True)
-                                
-                                with archive.open(f"images/{relative_path_str}") as source, \
-                                     open(target_file, 'wb') as target:
-                                    shutil.copyfileobj(source, target)
-                                
-                        if serie['backdrop_path'].startswith('file://'):
-                            backdrop_filename = Path(serie['backdrop_path'][7:]).name
-                            relative_path = str(Path(serie['backdrop_path'][7:])).split('data/')[-1]
-                            target_dir = Path(shared.data_dir) / Path(relative_path).parent
-                            target_dir.mkdir(parents=True, exist_ok=True)
-                            
-                            with archive.open(f"images/{relative_path}") as source, \
-                                open(target_dir / backdrop_filename, 'wb') as target:
-                                shutil.copyfileobj(source, target)
-
-                        # Delete existing series if present
-                        connection.execute('PRAGMA foreign_keys = ON;')
-                        cursor = connection.cursor()
-                        
-                        sql = "SELECT COUNT(*) FROM series WHERE id = ?"
-                        if cursor.execute(sql, (serie['id'],)).fetchone()[0] > 0:
-                            sql = "DELETE FROM episodes WHERE show_id = ?"
-                            connection.execute(sql, (serie['id'],)) 
-                            
-                            sql = "DELETE FROM seasons WHERE show_id = ?"
-                            connection.execute(sql, (serie['id'],))
-                            
-                            sql = "DELETE FROM series WHERE id = ?"
-                            connection.execute(sql, (serie['id'],))
-
-                        # Handle manual series IDs
-                        if serie['id'].startswith('M-'):
-                            serie['id'] = LocalProvider.get_next_manual_series()
-                        series_id = serie['id']
-
-                        # Insert series
-                        columns = ', '.join(serie.keys())
-                        placeholders = ', '.join(['?' for _ in serie])
-                        sql = f"INSERT INTO series ({columns}) VALUES ({placeholders})"
-                        connection.execute(sql, list(serie.values()))
-
-                        # Import seasons and episodes
-                        for season in seasons:
-                            episodes = season.pop('episodes')
-                            
-                            # Handle season images
-                            if season['poster_path'].startswith('file://'):
-                                poster_filename = Path(season['poster_path'][7:]).name
-                                target_dir = Path(shared.series_dir) / series_id / str(season['number'])
-                                target_dir.mkdir(parents=True, exist_ok=True)
-                                
-                                image_path = f"images/series/{series_id}/{season['number']}/{poster_filename}"
-                                with archive.open(image_path) as source, \
-                                    open(target_dir / poster_filename, 'wb') as target:
-                                    shutil.copyfileobj(source, target)
-
-                            # Handle manual season IDs
-                            if season['id'].startswith('M-'):
-                                season['id'] = LocalProvider.get_next_manual_season()
-
-                            # Insert season
-                            columns = ', '.join(season.keys())
-                            placeholders = ', '.join(['?' for _ in season])
-                            sql = f"INSERT INTO seasons ({columns}) VALUES ({placeholders})"
-                            connection.execute(sql, list(season.values()))
-
-                            # Import episodes
-                            for episode in episodes:
-                                # Handle episode images
-                                if episode['still_path'].startswith('file://'):
-                                    still_filename = Path(episode['still_path'][7:]).name
-                                    target_dir = Path(shared.series_dir) / series_id / str(season['number'])
-                                    target_dir.mkdir(parents=True, exist_ok=True)
-                                    
-                                    image_path = f"images/series/{series_id}/{season['number']}/{still_filename}"
-                                    with archive.open(image_path) as source, \
-                                        open(target_dir / still_filename, 'wb') as target:
-                                        shutil.copyfileobj(source, target)
-
-                                # Handle manual episode IDs
-                                if episode['id'].startswith('M-'):
-                                    episode['id'] = LocalProvider.get_next_manual_episode()
-
-                                # Insert episode
-                                columns = ', '.join(episode.keys())
-                                placeholders = ', '.join(['?' for _ in episode])
-                                sql = f"INSERT INTO episodes ({columns}) VALUES ({placeholders})"
-                                connection.execute(sql, list(episode.values()))
-
-                    connection.commit()
-                
+            import_library(shared.data_dir, Path(import_path), shared.PREFIX)
+            LocalProvider.get_language_by_code.cache_clear()
             return True
-                
-        except Exception as e:
-            logging.error(f'[db] Import failed: {str(e)}')
+        except Exception:
+            logging.exception('[db] Import failed')
             return False

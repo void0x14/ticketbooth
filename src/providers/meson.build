@@ -10,6 +10,8 @@ sources = [
   '__init__.py',
   'tmdb_provider.py',
   'local_provider.py',
+  'library_archive.py',
+  'library_schema.py',
 ]
 
 install_data(sources, install_dir: providersdir)

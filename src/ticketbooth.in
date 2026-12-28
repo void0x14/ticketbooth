@@ -37,6 +37,22 @@ locale.textdomain('ticketbooth')
 gettext.install('ticketbooth', localedir)
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] in ('--export-library', '--import-library'):
+        from pathlib import Path
+        from src.providers.library_archive import export_library, import_library
+
+        if len(sys.argv) != 3:
+            sys.exit(f'Usage: ticketbooth {sys.argv[1]} ARCHIVE.zip')
+        directory = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share') / '@app_id@'
+        try:
+            if sys.argv[1] == '--export-library':
+                export_library(directory, Path(sys.argv[2]))
+            else:
+                import_library(directory, Path(sys.argv[2]), '@prefix@')
+        except Exception as error:
+            sys.exit(f'ticketbooth: {error}')
+        sys.exit(0)
+
     import gi
 
     from gi.repository import Gio

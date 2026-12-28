@@ -168,17 +168,17 @@ class TicketboothApplication(Adw.Application):
 
         logging.info('Export requested')
         logging.info('Opening file dialog to select export location')
-        self.dialog = Gtk.FileDialog.new()
-        self.dialog.set_modal(True)
-        self.dialog.set_initial_name(f"ticketbooth-export-{datetime.now().strftime('%Y-%m-%d-%H:%M:%S')}.zip")
+        dialog = Gtk.FileDialog.new()
+        dialog.set_modal(True)
+        dialog.set_initial_name(f"ticketbooth-export-{datetime.now().strftime('%Y-%m-%d-%H:%M:%S')}.zip")
         
         file_filter_store = Gio.ListStore.new(Gtk.FileFilter)
         file_filter = Gtk.FileFilter()
         file_filter.add_suffix("zip")
         file_filter_store.append(file_filter)
 
-        self.dialog.set_filters(file_filter_store)
-        self.dialog.save(self.props.active_window, None, self._on_file_save_complete, None)
+        dialog.set_filters(file_filter_store)
+        dialog.save(self.props.active_window, None, self._on_file_save_complete, None)
 
     def _on_file_save_complete(self,
                                source: Gtk.Widget,
@@ -197,7 +197,7 @@ class TicketboothApplication(Adw.Application):
             None
         """
         try:
-            self.archive = self.dialog.save_finish(result)
+            archive = source.save_finish(result)
             
             dialog = Adw.AlertDialog.new(
                 heading=_("Confirm Export?"),
@@ -208,7 +208,7 @@ class TicketboothApplication(Adw.Application):
             dialog.set_default_response('export')
             dialog.set_close_response('cancel')
             dialog.set_response_appearance('export', Adw.ResponseAppearance.SUGGESTED)
-            dialog.choose(self.props.active_window, None, self._on_export_alert_dialog_choose, None)
+            dialog.choose(self.props.active_window, None, self._on_export_alert_dialog_choose, archive.get_path())
 
         except GLib.GError:
             logging.info("Export cancelled")
@@ -238,26 +238,9 @@ class TicketboothApplication(Adw.Application):
             activity=BackgroundActivity(
                 activity_type=ActivityType.ADD,
                 title=C_('Background activity title', 'Exporting library'),
-                task_function=self._export_content_from_db),
+                task_function=lambda _: local.export_data(user_data)),
             on_done=self._on_export_done
         )
-        
-    def _export_content_from_db(self, activity: BackgroundActivity) -> bool:
-        """
-        Exports the library to the selected archive.
-
-        Args:
-            activity (BackgroundActivity): the calling activity
-
-        Returns:
-            bool: True if export succeeded, False otherwise
-        """
-        
-        result = local.export_data(self.archive.get_path())
-        if not result:
-            activity.error()
-            logging.info("Export failed")
-        return result    
         
     def _on_export_done(self,
                      source: GObject.Object,
@@ -267,7 +250,11 @@ class TicketboothApplication(Adw.Application):
         """Callback to complete async activity"""
 
         result = activity.activity_finish(result, activity)
+        if not result:
+            activity.error()
         activity.end()
+        if self.props.active_window is None:
+            return
         if result:
             dialog = Adw.AlertDialog.new(
                 heading=_("Export Completed"),
@@ -304,16 +291,16 @@ class TicketboothApplication(Adw.Application):
 
         logging.info('Import requested')
         logging.info('Opening file dialog to select import location')
-        self.dialog = Gtk.FileDialog.new()
-        self.dialog.set_modal(True)
+        dialog = Gtk.FileDialog.new()
+        dialog.set_modal(True)
 
         file_filter_store = Gio.ListStore.new(Gtk.FileFilter)
         file_filter = Gtk.FileFilter()
         file_filter.add_suffix("zip")
         file_filter_store.append(file_filter)
 
-        self.dialog.set_filters(file_filter_store)
-        self.dialog.open(self.props.active_window, None, self._on_file_open_complete, None)
+        dialog.set_filters(file_filter_store)
+        dialog.open(self.props.active_window, None, self._on_file_open_complete, None)
 
     def _on_file_open_complete(self,
                                source: Gtk.Widget,
@@ -333,7 +320,7 @@ class TicketboothApplication(Adw.Application):
         """
 
         try:
-            self.archive = self.dialog.open_finish(result)
+            archive = source.open_finish(result)
 
             dialog = Adw.AlertDialog.new(
                 heading=_("Confirm Import?"),
@@ -344,7 +331,7 @@ class TicketboothApplication(Adw.Application):
             dialog.set_default_response('import')
             dialog.set_close_response('cancel')
             dialog.set_response_appearance('import', Adw.ResponseAppearance.SUGGESTED)
-            dialog.choose(self.props.active_window, None, self._on_import_alert_dialog_choose, None)
+            dialog.choose(self.props.active_window, None, self._on_import_alert_dialog_choose, archive.get_path())
 
         except GLib.GError:
             logging.info("Import cancelled")
@@ -374,27 +361,9 @@ class TicketboothApplication(Adw.Application):
             activity=BackgroundActivity(
                 activity_type=ActivityType.ADD,
                 title=C_('Background activity title', 'Importing library'),
-                task_function=self._import_content_to_db),
+                task_function=lambda _: local.import_data(user_data)),
             on_done=self._on_import_done
         )
-
-
-    def _import_content_to_db(self, activity: BackgroundActivity) -> bool:
-        """
-        Imports the library from the selected archive.
-
-        Args:
-            activity (BackgroundActivity): the calling activity
-
-        Returns:
-            bool: True if the import was successful, False otherwise
-        """
-        
-        result = local.import_data(self.archive.get_path())
-        if not result:
-            activity.error()
-            logging.info("Import failed")
-        return result
 
 
     def _on_import_done(self,
@@ -405,10 +374,14 @@ class TicketboothApplication(Adw.Application):
         """Callback to complete async activity"""
 
         result = activity.activity_finish(result, activity)
+        if not result:
+            activity.error()
         activity.end()
+        if self.props.active_window is None:
+            return
         
         if result:
-            self.props.active_window.activate_action('win.refresh')
+            self.props.active_window.activate_action('win.refresh', None)
             logging.info("Import completed successfully")
             dialog = Adw.AlertDialog.new(
                 heading=_("Import Completed"),
