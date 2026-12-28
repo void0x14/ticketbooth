@@ -1539,3 +1539,7 @@ msgstr "Öntanımlı Klasöre Dön ve Çık"
 #: src/main.py
 msgid "Could not save the library location. Check folder permissions."
 msgstr "Kitaplık konumu kaydedilemedi. Klasör izinlerini denetleyin."
+
+#: src/dialogs/trakt_dialog.py
+msgid "Skipped: episodes not yet aired"
+msgstr "Atlandı: Henüz yayımlanmamış bölümler"
