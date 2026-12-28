@@ -260,7 +260,8 @@ class DetailsView(Adw.NavigationPage):
                     self._format_runtime(self.content.runtime))
                 self._chip2_lbl.set_tooltip_text(_("Runtime of Movie"))
 
-            if not self.content.manual and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now():
+            if (not self.content.manual and self.content.release_date
+                    and datetime.strptime(self.content.release_date, '%Y-%m-%d') > datetime.now()):
                 self._notify_group.set_visible(True)
                 self._notify_group.set_active(
                     0 if local.get_notification_list_status(self.content.id, movie=True) else 1)
