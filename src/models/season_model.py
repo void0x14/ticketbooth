@@ -3,18 +3,15 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import glob
-import os
 import re
 from typing import List
 
-import requests
 from gi.repository import GObject
 
 import src.providers.local_provider as local
 import src.providers.tmdb_provider as tmdb
 
-from .. import shared  # type: ignore
+from ..providers import images
 from ..models.episode_model import EpisodeModel
 
 
@@ -134,7 +131,7 @@ class SeasonModel(GObject.GObject):
             self.id = d['id']
             self.number = d['season_number']
             self.overview = re.sub(r'\s{2}', ' ', d['overview'])
-            self.poster_path = self._download_poster(show_id, d['poster_path'])
+            self.poster_path = images.season_poster(d['poster_path'], show_id, self.number)
             self.title = d['name']
             self.show_id = show_id
 
@@ -162,40 +159,6 @@ class SeasonModel(GObject.GObject):
             if len(t) == 8:  # type: ignore
                 self.episodes = t[7]    # type: ignore
             # else: Lazy loading - will be loaded on first access
-
-    def _download_poster(self, show_id: int, path: str) -> str:
-        """
-        Returns the uri of the poster image on the local filesystem, downloading if necessary.
-
-        Args:
-            path (str): path to dowload from
-
-        Returns:
-            str with the uri of the poster image
-        """
-
-        if not path:
-            return f'resource://{shared.PREFIX}/blank_poster.jpg'
-
-        if not os.path.exists(f'{shared.series_dir}/{show_id}/{self.number}'):
-            os.makedirs(f'{shared.series_dir}/{show_id}/{self.number}')
-
-        files = glob.glob(
-            f'{path[1:-4]}.jpg', root_dir=f'{shared.series_dir}/{show_id}/{self.number}')
-        if files:
-            return f'file://{shared.series_dir}/{show_id}/{self.number}/{files[0]}'
-
-        url = f'https://image.tmdb.org/t/p/w500{path}'
-        try:
-            r = requests.get(url)
-            if r.status_code == 200:
-                with open(f'{shared.series_dir}/{show_id}/{self.number}{path}', 'wb') as f:
-                    f.write(r.content)
-                return f'file://{shared.series_dir}/{show_id}/{self.number}{path}'
-            else:
-                return f'resource://{shared.PREFIX}/blank_poster.jpg'
-        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError):
-            return f'resource://{shared.PREFIX}/blank_poster.jpg'
 
     def _parse_episodes(self, episodes: dict) -> List[EpisodeModel]:
         """

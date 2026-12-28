@@ -86,6 +86,8 @@ class DetailsView(Adw.NavigationPage):
         super().__init__()
 
         self.content_view = content_view
+        shared.schema.bind('offline-mode', self._update_btn, 'sensitive',
+                           Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         # Theme switcher (Adapted from https://gitlab.gnome.org/tijder/blueprintgtk/)
         themeswitcher = ThemeSwitcher()
         themeswitcher.connect(
@@ -743,19 +745,54 @@ class DetailsView(Adw.NavigationPage):
             None
         """
 
-        self._view_stack.set_visible_child_name('loading')
+        if shared.schema.get_boolean('offline-mode') or self.content is None:
+            return
 
-        # TRANSLATORS: {title} is the showed content's title
-        self._loading_lbl.set_label(_('Updating {title}').format(
-            title=self.content.title))  # type: ignore
+        record_id, title = self.content.id, self.content.title
+        is_movie = isinstance(self.content, MovieModel)
+        updated = None
+        self._view_stack.set_visible_child_name('loading')
+        # TRANSLATORS: {title} is the content's title
+        self._loading_lbl.set_label(_('Updating {title}').format(title=title))
+
+        def update(_activity):
+            nonlocal updated
+            if shared.schema.get_boolean('offline-mode'):
+                return False
+            try:
+                if is_movie:
+                    current = local.get_movie_by_id(record_id)
+                    if current is None:
+                        return False
+                    local.update_movie(current, MovieModel(tmdb.get_movie(record_id)))
+                    updated = local.get_movie_by_id(record_id)
+                else:
+                    current = local.get_series_by_id(record_id)
+                    if current is None:
+                        return False
+                    local.update_series(current, SeriesModel(tmdb.get_serie(record_id)))
+                    updated = local.get_series_by_id(record_id)
+                return updated is not None
+            except Exception as error:
+                logging.warning('Metadata update failed (%s)', type(error).__name__)
+                return False
+
+        def complete(source, result, _cancellable, activity):
+            self._loading_lbl.set_label(_('Loading Metadata…'))
+            self._view_stack.set_visible_child_name('filled')
+            if activity.activity_finish(result, source) is True:
+                self._on_edit_saved(None, updated)
+                self.content_view.refresh_view()
+            else:
+                activity.error()
+            activity.end()
 
         BackgroundQueue.add(
             activity=BackgroundActivity(
                 activity_type=ActivityType.UPDATE,
                 # TRANSLATORS: {title} is the content's title
-                title=_('Update {title}').format(title=self.content.title),
-                task_function=self._update),
-            on_done=self._on_update_done)
+                title=_('Update {title}').format(title=title), task_function=update),
+            on_done=complete)
 
     @Gtk.Template.Callback()
     def _on_notify_group_toggled(self, pspec: GObject.ParamSpec, user_data: object | None) -> None:
@@ -785,41 +822,6 @@ class DetailsView(Adw.NavigationPage):
                 local.set_soon_release_status(
                     self.content.id, True, movie=movie)
                 self.content_view.refresh_view()
-
-    def _update(self, activity: BackgroundActivity) -> None:
-        """
-        Fetches updated information and updates the stored copy. Additionally it handles ui updates.
-
-        Args:
-            activity (BackgroundActivity): the calling activity
-
-        Returns:
-            None
-        """
-
-        if type(self.content) is MovieModel:
-            self.new_content = MovieModel(tmdb.get_movie(self.content.id))
-            local.update_movie(old=self.content, new=self.new_content)
-            self.new_content = local.get_movie_by_id(self.content.id)
-        else:
-            self.new_content = SeriesModel(tmdb.get_serie(self.content.id))
-            local.update_series(old=self.content, new=self.new_content)
-            self.new_content = local.get_series_by_id(self.content.id)
-
-    def _on_update_done(self,
-                        source: GObject.Object,
-                        result: Gio.AsyncResult,
-                        cancellable: Gio.Cancellable,
-                        activity: BackgroundActivity):
-        """Callback to complete async activity"""
-
-        root_page = self.get_ancestor(
-            Adw.NavigationView).get_previous_page(self)
-        self.get_ancestor(Adw.NavigationView).replace(
-            [root_page, DetailsView(self.new_content, self.content_view)])
-        self._loading_lbl.set_label(_('Loading Metadata…'))
-        self._view_stack.set_visible_child_name('filled')
-        activity.end()
 
     def do_deleted(self) -> None:
         # Edited and updated pages replace the original; keep the refresh on

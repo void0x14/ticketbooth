@@ -11,18 +11,32 @@ Supports widget recycling for Gtk.GridView:
 - reset_state(): Clear state before recycling
 
 Async Image Loading:
-- Uses Gdk.Texture.new_from_filename() in background thread
+- Scales posters in the shared image worker pool
 - GLib.idle_add() for main thread UI updates
 - Prevents scrollbar jitter during fast drag
 """
 
 import logging
-import threading
-from gi.repository import Gdk, Gio, GLib, GObject, Gtk
+from concurrent.futures import Future
+from functools import lru_cache
+from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk
 from pathlib import Path
 from .. import shared  # type: ignore
 from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
+
+
+@lru_cache(maxsize=32)
+def _load_texture(path: str, mtime_ns: int, size: int) -> Gdk.Texture:
+    # Include file metadata so replacement art at the same path is reloaded.
+    pixels = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 500, 750, True)
+    return Gdk.Texture.new_for_pixbuf(pixels)
+
+
+def _load_poster(uri: str) -> Gdk.Texture:
+    path = uri.removeprefix('file://')
+    stat = Path(path).stat()
+    return _load_texture(path, stat.st_mtime_ns, stat.st_size)
 
 
 @Gtk.Template(resource_path=shared.PREFIX + '/ui/widgets/poster_button.ui')
@@ -96,7 +110,7 @@ class PosterButton(Gtk.Box):
         self.recent_change = False
         
         # Async image loading cancellation token
-        self._load_id = 0
+        self._load_task = None
         
         # Jitter Fix: By fixing only the vertical height, we disable GridView's
         # estimation mechanism. Width (-1) remains automatic to preserve UI responsivity.
@@ -140,7 +154,9 @@ class PosterButton(Gtk.Box):
         Called by GridView's unbind callback.
         """
         # Cancel any pending async image loads
-        self._load_id += 1
+        if self._load_task is not None:
+            self._load_task.cancel()
+            self._load_task = None
         
         # Clear content reference
         self.content = None
@@ -164,38 +180,19 @@ class PosterButton(Gtk.Box):
     def _apply_visual_state(self) -> None:
         """
         Apply visual properties based on current content.
-        
-        5-Layer Verification:
-        - Layer 5 (Logic): Spinner visibility is managed per load type:
-          - Sync (resource://): Hide spinner immediately after set_resource.
-          - Async (file://): Keep spinner visible; callbacks will hide it.
-          - No path: Hide spinner.
         """
-        logging.info(f"[PosterButton] Applying visual state for: {self.title}, Path: {self.poster_path}")
-        
-        # ═══════════════════════════════════════════════════════════════════════
-        # POSTER LOADING LOGIC (LAYER 5: CORRECT SPINNER STATE)
-        # ═══════════════════════════════════════════════════════════════════════
-        if self.poster_path:
-            if self.poster_path.startswith('resource://'):
-                # SYNC: Resource scheme -> In-memory, loads instantly
-                resource_path = self.poster_path.replace('resource://', '')
-                self._picture.set_resource(resource_path)
-                # SYNC LOAD COMPLETE: Hide spinner now
-                self._spinner.set_visible(False)
-            else:
-                # ASYNC: File scheme or plain path -> Threaded load
-                # Spinner will be shown by _load_image_async
-                # Spinner will be hidden by _set_texture_main or _on_load_error
-                self._load_image_async(self.poster_path)
-                # DO NOT HIDE SPINNER HERE! Async callback will do it.
-        else:
-            # NO PATH: Nothing to load, hide spinner
+        if self._load_task is not None:
+            self._load_task.cancel()
+            self._load_task = None
+        if not self.poster_path or self.poster_path.startswith('resource://'):
+            path = self.poster_path or f'resource://{shared.PREFIX}/blank_poster.jpg'
+            self._picture.set_resource(path.removeprefix('resource://'))
             self._spinner.set_visible(False)
-        
-        # ═══════════════════════════════════════════════════════════════════════
-        # BADGE LOGIC
-        # ═══════════════════════════════════════════════════════════════════════
+        else:
+            self._spinner.set_visible(True)
+            self._load_task = shared.IMAGE_EXECUTOR.submit(_load_poster, self.poster_path)
+            self._load_task.add_done_callback(lambda task: GLib.idle_add(self._show_poster, task))
+
         badge_visible = False
         if self.activate_notification:
             if self.recent_change:
@@ -232,83 +229,22 @@ class PosterButton(Gtk.Box):
                 self._watched_badge.add_css_class("dark")
 
 
-    def _load_image_async(self, uri: str) -> None:
-        """Async image loading with debug logs."""
-        self._load_id += 1
-        current_id = self._load_id
-        
-        # 1. Check: Is it in cache?
-        if uri in shared.TEXTURE_CACHE:
-            self._picture.set_paintable(shared.TEXTURE_CACHE[uri])
-            self._spinner.set_visible(False)
+    def _show_poster(self, task: Future) -> None:
+        """Ignore completions for rows that the grid has already recycled."""
+        if task is not self._load_task:
             return
-
-        # 2. Start the spinner
-        self._spinner.set_visible(True)
-
-        def load_thread():
-            # Check if button was recycled immediately
-            if self._load_id != current_id:
-                return
-
-            try:
-                logging.debug(f"[PosterButton] Loading: {uri}")
-                
-                # Check for file:// protocol and strip it to use new_for_path
-                # This avoids any URI encoding ambiguity (spaces etc)
-                if uri.startswith('file://'):
-                    clean_path = uri[7:] # strip file://
-                    # Verify existence before hitting Gdk
-                    path_obj = Path(clean_path)
-                    if not path_obj.exists():
-                        raise FileNotFoundError(f"File not found: {clean_path}")
-                        
-                    file = Gio.File.new_for_path(clean_path)
-                elif uri.startswith('resource://'):
-                    file = Gio.File.new_for_uri(uri)
-                else:
-                    # Fallback for plain paths (just in case)
-                    file = Gio.File.new_for_path(uri)
-                
-                # Load texture (thread-safe in GTK4)
-                texture = Gdk.Texture.new_from_file(file)
-                
-                # Cache success
-                shared.TEXTURE_CACHE[uri] = texture
-                logging.debug(f"[PosterButton] Loaded: {uri}")
-                
-                # Update UI
-                GLib.idle_add(self._set_texture_main, texture, current_id)
-            except Exception as e:
-                logging.error(f"[PosterButton] Error loading {uri}: {e}")
-                GLib.idle_add(self._on_load_error, current_id)
-
-        # Threading is safe for Gdk.Texture.new_from_file
-        thread = threading.Thread(target=load_thread, daemon=True)
-        thread.start()
-
-    def _on_load_error(self, load_id: int) -> bool:
-        if load_id == self._load_id:
-            self._spinner.set_visible(False)
-            # Fallback to blank poster on error
-            try:
-                self._picture.set_resource(f"{shared.PREFIX}/blank_poster.jpg")
-            except Exception:
-                pass # fail silently if resource missing
-        return False
-
-    def _set_texture_main(self, texture: Gdk.Texture, load_id: int) -> bool:
-        """Update UI and stop spinner."""
-        if load_id == self._load_id:
-            self._picture.set_paintable(texture)
-            self._spinner.set_visible(False)
-        return False
-
+        self._load_task = None
+        self._spinner.set_visible(False)
+        try:
+            self._picture.set_paintable(task.result())
+        except (GLib.Error, OSError) as error:
+            logging.debug('Could not load poster: %s', error)
+            self._picture.set_resource(f'{shared.PREFIX}/blank_poster.jpg')
 
     def _reset_visual_state(self) -> None:
         """Reset all visual state for recycling."""
         # Clear image and show spinner
-        self._picture.set_file(None)
+        self._picture.set_paintable(None)
         self._spinner.set_visible(True)
         
         # Reset badges
@@ -329,17 +265,6 @@ class PosterButton(Gtk.Box):
         # Reset labels visibility
         self._year_lbl.set_visible(True)
         self._status_lbl.set_visible(True)
-
-    @Gtk.Template.Callback('_on_map')
-    def _on_map(self, user_data: object | None) -> None:
-        """
-        Callback for the 'map' signal.
-        For GridView recycling, visual state is set in update_content().
-        This is kept for backward compatibility with FlowBox.
-        """
-        # Only apply if content exists and not using GridView recycling
-        if self.content and self.poster_path:
-            self._apply_visual_state()
 
     @Gtk.Template.Callback('_on_poster_btn_clicked')
     def _on_poster_btn_clicked(self, user_data: object | None) -> None:

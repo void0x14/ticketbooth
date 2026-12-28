@@ -3,19 +3,16 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import glob
 import re
 from datetime import datetime, timedelta
-from typing import List, Tuple
-from pathlib import Path
+from typing import List
 
-import requests
 from gi.repository import GLib, GObject
-from PIL import Image, ImageFilter, ImageStat
 
 import src.providers.local_provider as local
 
 from .. import shared  # type: ignore
+from ..providers import images
 from ..models.language_model import LanguageModel
 from ..models.season_model import SeasonModel
 
@@ -166,7 +163,7 @@ class SeriesModel(GObject.GObject):
 
         if d is not None:
             self.add_date = datetime.now()
-            self.backdrop_path = self._download_background(d['backdrop_path'])
+            self.backdrop_path = images.backdrop(d['backdrop_path'])
             self.created_by = self._parse_creators(api_dict=d['created_by'])
             self.episodes_number = d['number_of_episodes']
             self.genres = self._parse_genres(api_dict=d['genres'])
@@ -190,8 +187,7 @@ class SeriesModel(GObject.GObject):
             self.original_title = d['original_name']
             self.overview = re.sub(r'\s{2}', ' ', d['overview'])
             # Here the color is also set since it was easy to hook it into the poster download
-            self.poster_path, self.color = self._download_poster(
-                d['poster_path'])
+            self.poster_path, self.color = images.poster(d['poster_path'])
             self.recent_change = False
             self.release_date = d['first_air_date']
             self.seasons_number = d['number_of_seasons']
@@ -328,176 +324,3 @@ class SeriesModel(GObject.GObject):
         for season in api_dict:
             seasons.append(SeasonModel(show_id=self.id, d=season))
         return seasons
-
-    def _download_background(self, path: str) -> str:
-        """
-        Returns the uri of the background image on the local filesystem, downloading if necessary.
-
-        Args:
-            path (str): path to dowload from
-
-        Returns:
-            str with the uri of the background image
-        """
-
-        if not path:
-            return ''
-
-        files = glob.glob(f'{path[1:-4]}.jpg', root_dir=shared.background_dir)
-        if files:
-            return f'file://{shared.background_dir}/{files[0]}'
-
-        url = f'https://image.tmdb.org/t/p/w500{path}'
-        try:
-            r = requests.get(url)
-            if r.status_code == 200:
-                with open(f'{shared.background_dir}{path}', 'wb') as f:
-                    f.write(r.content)
-
-                with Image.open(f'{shared.background_dir}{path}') as image:
-                    image = (
-                        image.convert('RGB')
-                        .filter(ImageFilter.GaussianBlur(20))
-                    )
-
-                    image.save(f'{shared.background_dir}{path}', 'JPEG')
-
-                return f'file://{shared.background_dir}{path}'
-            else:
-                return ''
-        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError):
-            return ''
-
-    def _download_poster(self, path: str) -> Tuple[str, bool]:
-        """
-        Returns the uri of the poster image on the local filesystem, downloading if necessary.
-
-        Args:
-            path (str): path to dowload from
-
-        Returns:
-            str with the uri of the poster image
-        """
-
-        if not path:
-            return f'resource://{shared.PREFIX}/blank_poster.jpg', False
-
-        files = glob.glob(f'{path[1:-4]}.jpg', root_dir=shared.poster_dir)
-        if files:
-            color = self._compute_badge_color(Path(f'{files[0]}'))
-            return f'file://{shared.poster_dir}/{files[0]}', color
-
-        url = f'https://image.tmdb.org/t/p/w500{path}'
-        try:
-            r = requests.get(url)
-            if r.status_code == 200:
-                with open(f'{shared.poster_dir}{path}', 'wb') as f:
-                    f.write(r.content)
-                color = self._compute_badge_color(Path(f'{path}'))
-                return f'file://{shared.poster_dir}{path}', color
-            else:
-                return f'resource://{shared.PREFIX}/blank_poster.jpg', color
-        except (requests.exceptions.ConnectionError, requests.exceptions.SSLError):
-            return f'resource://{shared.PREFIX}/blank_poster.jpg', False
-
-    def _compute_badge_color(self, path: str) -> bool:
-        """
-        Calculates badge color based on poster's top-right corner brightness.
-        
-        LOGIC: If poster corner is dark → use light badge (for readability)
-               If poster corner is light → use dark badge
-        
-        Args:
-            path (str): Relative path to poster file (e.g., "/abc123.jpg")
-            
-        Returns:
-            bool: True = use light badge (dark background)
-                  False = use dark badge (light background)
-        """
-        
-        # Default value: dark badge (False)
-        # This value is returned if an error occurs
-        color_light = False
-        
-        # TRY block: File open operation may fail
-        # Example errors: file not found, corrupt image, permission issues
-        try:
-            # WITH STATEMENT (Context Manager):
-            # ════════════════════════════════════════════════════════════════
-            # When using "with", Python guarantees:
-            # 1. At block start: Image.open() runs, file is opened
-            # 2. At block end: im.__exit__() is automatically called → file closes
-            # 3. EVEN IF ERROR OCCURS, file is closed (behaves like finally)
-            # 
-            # OLD CODE (BUGGY):
-            #   im = Image.open(...)  ← File stayed open, never closed
-            #
-            # NEW CODE (CORRECT):
-            #   with Image.open(...) as im:  ← Automatically closes when block ends
-            # ════════════════════════════════════════════════════════════════
-            with Image.open(Path(f'{shared.poster_dir}/{path}')) as im:
-                
-                # BOX: Coordinates of the region to crop
-                # Format: (left, top, right, bottom)
-                # ════════════════════════════════════════════════════════════
-                # im.size[0] = image width (pixels)
-                # im.size[1] = image height (pixels)
-                # 
-                # Example: For a 500x750 pixel poster:
-                # box = (500-175, 0, 500, 175) = (325, 0, 500, 175)
-                # This extracts a 175x175 pixel square from top-right corner
-                # ════════════════════════════════════════════════════════════
-                box = (im.size[0]-175, 0, im.size[0], 175)
-                
-                # CROP: Crop the specified region from the image
-                # This operation creates a NEW Image object (region)
-                # IMPORTANT: This also takes up memory and must be closed!
-                region = im.crop(box)
-                
-                # INNER TRY-FINALLY: For cleanup of region object
-                # Even if median calculation fails, region must be closed
-                try:
-                    # IMAGESTAT: PIL's statistics module
-                    # .median = median value for each color channel (R, G, B)
-                    # Example result: [128, 130, 125] (R=128, G=130, B=125)
-                    median = ImageStat.Stat(region).median
-                    
-                    # BRIGHTNESS CALCULATION:
-                    # ════════════════════════════════════════════════════════
-                    # sum(median) = R + G + B (e.g., 128+130+125 = 383)
-                    # 
-                    # If sum < 3 * 128 (384) → image is dark
-                    # If sum >= 384 → image is light
-                    #
-                    # 128 = middle of 8-bit color range (0-255)
-                    # 3 channels × 128 = 384 = "average brightness" threshold
-                    # ════════════════════════════════════════════════════════
-                    if sum(median) < 3 * 128:
-                        # Dark background detected → use light badge
-                        color_light = True
-                        
-                finally:
-                    # REGION.CLOSE(): Free memory of the cropped region
-                    # ════════════════════════════════════════════════════════
-                    # im.crop() creates a new Image object
-                    # This object may also hold file handles (especially for large images)
-                    # finally block: This line ALWAYS runs, even if error occurs
-                    # ════════════════════════════════════════════════════════
-                    region.close()
-                    
-            # WITH block ended → im is automatically closed (im.close() was called)
-            
-        except (OSError, IOError):
-            # ERROR HANDLING:
-            # ════════════════════════════════════════════════════════════════
-            # OSError: File not found, disk error, permission issues
-            # IOError: Corrupt image file, unreadable format
-            # 
-            # pass = Do nothing, return default value (color_light=False)
-            # User experience: App shows dark badge instead of crashing
-            # ════════════════════════════════════════════════════════════════
-            pass
-        
-        # Return the calculated value
-        return color_light
-

@@ -42,6 +42,31 @@ template $AddTMDBDialog: Adw.Dialog {
       }
 
       Adw.ViewStackPage {
+        name: "loading";
+        child: Adw.Spinner {
+          halign: center;
+          valign: center;
+          width-request: 40;
+          height-request: 40;
+        };
+      }
+
+      Adw.ViewStackPage {
+        name: "error";
+        child: Adw.StatusPage {
+          title: _("Search Unavailable");
+          icon-name: "loupe";
+          description: _("Check your connection and TMDB key, then try again.");
+          Button {
+            halign: center;
+            label: _("Try Again");
+            clicked => $_on_searchentry_search_changed();
+            styles ["pill"]
+          }
+        };
+      }
+
+      Adw.ViewStackPage {
         name: "no-results";
         child: Adw.StatusPage {
           title: _("No Results Found");

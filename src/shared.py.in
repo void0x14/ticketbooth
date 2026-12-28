@@ -84,12 +84,10 @@ def setup_logging() -> None:
 # =============================================================================
 # 🚀 GLOBAL OPTIMIZATION OBJECTS
 # =============================================================================
-# TEXTURE_CACHE: Stores Gdk.Texture objects in memory to prevent re-loading
-TEXTURE_CACHE = {}
-
-# IMAGE_EXECUTOR: Dedicated thread pool for async image loading.
-# Prevents UI freeze by offloading I/O and Gdk.Texture creation.
-IMAGE_EXECUTOR = ThreadPoolExecutor(max_workers=12)
+# Keep metadata requests and previews from queuing behind local grid decodes.
+IMAGE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='grid')
+PREVIEW_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='poster')
+API_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='tmdb')
 
 # =============================================================================
 # 🗓️ BUSINESS LOGIC CONSTANTS

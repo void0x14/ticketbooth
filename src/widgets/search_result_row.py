@@ -3,18 +3,17 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import glob
 import logging
 import sqlite3
 from gettext import gettext as _
 from gettext import pgettext as C_
 
-import requests
-from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk
 
 from .. import shared  # type: ignore
 from ..background_queue import (ActivityType, BackgroundActivity,
                                 BackgroundQueue)
+from ..providers import images
 from ..providers.local_provider import LocalProvider as local
 
 
@@ -44,6 +43,7 @@ class SearchResultRow(Gtk.Box):
     _poster_picture = Gtk.Template.Child()
     _poster_spinner = Gtk.Template.Child()
     _media_type_lbl = Gtk.Template.Child()
+    _add_button = Gtk.Template.Child()
     _add_btn = Gtk.Template.Child()
     _add_spinner = Gtk.Template.Child()
 
@@ -57,216 +57,103 @@ class SearchResultRow(Gtk.Box):
 
     def __init__(self):
         super().__init__()
+        self._preview = None
+        self._pending = set()
+        self._refresh_id = None
+        self.connect('unmap', self._on_unmap)
+        for prop in ('tmdb-id', 'media-type', 'poster-path', 'year'):
+            self.connect('notify::' + prop, self._schedule_refresh)
+
+    def _schedule_refresh(self, widget, pspec) -> None:
+        # A ListView can rebind a mapped row, changing several properties at once.
+        if self.get_mapped() and self._refresh_id is None:
+            self._refresh_id = GLib.idle_add(self._refresh)
+
+    def _on_unmap(self, widget) -> None:
+        if self._refresh_id is not None:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = None
+        if self._preview is not None:
+            self._preview.cancel()
+            self._preview = None
 
     @Gtk.Template.Callback('_on_map')
-    def _on_map(self, user_data: object | None) -> None:
-        """
-        Callback for the "map" signal.
-        Sets the visibility of the release year, the media type label and the poster to show.
-        Additionally calls method in another thread to check if the content is already in db.
+    def _on_map(self, widget) -> None:
+        self._schedule_refresh(widget, None)
 
-        Args:
-            user_data (object or None): user data passed to the callback
-
-        Returns:
-            None
-        """
-
-        logging.debug(
-            f'Result row for [{"movie" if self.media_type == "movie" else "TV series"}] {self.title}, {self.year} ({self.poster_path})')
-
-        if self.year:
-            self.year_visible = True
-
-        if self.media_type == 'movie':
-            self._media_type_lbl.set_label(C_('Category', 'Movie'))
-        else:
-            self._media_type_lbl.set_label(C_('Category', 'TV Series'))
-
+    def _refresh(self) -> None:
+        self._refresh_id = None
+        if self._preview is not None:
+            self._preview.cancel()
+        self.year_visible = bool(self.year)
+        movie = self.media_type == 'movie'
+        self._media_type_lbl.set_label(C_('Category', 'Movie') if movie else C_('Category', 'TV Series'))
+        self._poster_picture.set_paintable(None)
         self._poster_spinner.set_visible(True)
-        self._poster_picture.set_file(self._get_poster_file())
-        self._check_in_db()
+        self._preview = shared.PREVIEW_EXECUTOR.submit(self._load_poster, self.poster_path)
+        self._preview.add_done_callback(lambda task: GLib.idle_add(self._show_poster, task))
+        self._update_button()
 
-    def _check_in_db(self) -> None:
-        """
-        Checks if the content is already in db and disables the 'add' button.
+    @staticmethod
+    def _load_poster(path: str) -> Gdk.Texture:
+        uri = images.preview(path)
+        file = (Gio.File.new_for_path(uri[7:]) if uri.startswith('file://')
+                else Gio.File.new_for_uri(uri))
+        return Gdk.Texture.new_from_file(file)
 
-        Args:
-            thread_data (object or None): data passed to the thread
-
-        Returns:
-            None
-        """
-
-        if local.get_movie_by_id(self.tmdb_id) or local.get_series_by_id(self.tmdb_id):
-            self._add_btn.set_label(_('Already in your watchlist'))
-            self._add_btn.set_icon_name('check-plain')
-            self._add_btn.set_sensitive(False)
-
-    def _get_poster_file(self) -> None | Gio.File:
-        """
-        Get the associated poster image. Files can be retrieved from Internet
-        or from local storage if already downloaded in the past. In case no image is found, a blank poster will
-        be returned.
-        The retrieval is done asynchronously.
-
-        Args:
-            None
-
-        Returns:
-            None or a Gio.File containing an image
-        """
-        if self.poster_path:
-            Gio.Task.new(self, None, self._on_get_poster_done,
-                         None).run_in_thread(self._get_poster_thread)
-        else:
-            self._poster_spinner.set_visible(False)
-            return Gio.File.new_for_uri(f'resource://{shared.PREFIX}/blank_poster.jpg')
-
-    def _on_get_poster_done(self, source_widget: GObject.Object | None, result: Gio.AsyncResult,
-                            user_data: object | None) -> None:
-        """
-        Callback for the async poster retrieval.
-        Hides the spinner and shows the poster.
-
-        Args:
-            source (GObject.Object or None): the object the asynchronous operation was started with.
-            result (Gio.AsyncResult): a Gio.AsyncResult
-            user_data (object or None): user data passed to the callback
-
-        Returns:
-            None
-        """
-
-        poster = self._get_poster_file_finish(result, self)
+    def _show_poster(self, task) -> None:
+        if self._preview is not task:
+            return
+        self._preview = None
         self._poster_spinner.set_visible(False)
-        self._poster_picture.set_file(poster)
+        try:
+            self._poster_picture.set_paintable(task.result())
+        except (GLib.Error, OSError) as error:
+            logging.debug('Preview unavailable: %s', error)
+            self._poster_picture.set_resource(f'{shared.PREFIX}/blank_poster.jpg')
+
+    def _update_button(self) -> None:
+        # Movie and series IDs occupy different namespaces in TMDB.
+        lookup = local.get_movie_by_id if self.media_type == 'movie' else local.get_series_by_id
+        present = lookup(str(self.tmdb_id)) is not None
+        pending = (self.media_type, self.tmdb_id) in self._pending
+        self._add_btn.set_label(_('Already in your watchlist') if present else _('Add to watchlist'))
+        self._add_btn.set_icon_name('check-plain' if present else 'plus')
+        self._add_button.set_sensitive(not present and not pending)
+        self._add_spinner.set_visible(pending)
 
     @Gtk.Template.Callback('_on_add_btn_clicked')
-    def _on_add_btn_clicked(self, user_data: object | None) -> None:
-        """
-        Callback for "clicked" signal.
-        Adds a background activity to add content to the local db.
-
-        Args:
-            user_data (object or None): user data passed to the callback
-
-        Returns:
-            None
-        """
-
-        logging.info(
-            f'Clicked result for [{"movie" if self.media_type == "movie" else "TV series"}] {self.title}, {self.year}')
-
+    def _on_add_btn_clicked(self, widget) -> None:
+        # Bind immutable data, never a recyclable GTK row, to the worker.
+        item = (self.media_type, self.tmdb_id)
+        if item in self._pending:
+            return
+        self._pending.add(item)
         self._add_spinner.set_visible(True)
-        self._add_spinner.set_visible(True)
-        # CRITICAL FIX: "gtk_list_box_row_grab_focus" assertion failure is resolved by 
-        # using Gtk.Box instead of Gtk.ListBoxRow in ListView.
-        
-        self._add_btn.set_sensitive(False)
+        self._add_button.set_sensitive(False)
+
+        def add(activity):
+            try:
+                local.add_content(id=item[1], media_type=item[0])
+                return True
+            except sqlite3.IntegrityError:
+                lookup = local.get_movie_by_id if item[0] == 'movie' else local.get_series_by_id
+                return lookup(str(item[1])) is not None
+            except Exception:
+                logging.exception('Could not add TMDB title')
+                return False
+
+        def complete(source, result, cancellable, activity):
+            self._pending.discard(item)
+            if activity.activity_finish(result, source) is not True:
+                activity.error()
+            activity.end()
+            if item == (self.media_type, self.tmdb_id) and self.get_mapped():
+                self._update_button()
+
         BackgroundQueue.add(
             activity=BackgroundActivity(
                 activity_type=ActivityType.ADD,
-                title=C_('Background activity title',
-                         'Add {title}').format(title=self.title),
-                task_function=self._add_content_to_db),
-            on_done=self._on_add_done)
-
-    def _add_content_to_db(self, activity: BackgroundActivity) -> None:
-        """
-        Adds the associated title to the corresponding table in the db. Disables the 'add' button when done.
-
-        Args:
-            activity (BackgroundActivity): the calling activity
-
-        Returns:
-            None
-        """
-        try:
-            local.add_content(id=self.tmdb_id, media_type=self.media_type)
-        except sqlite3.IntegrityError:
-            logging.warning(f"Content {self.title} already exists in DB (IntegrityError ignored)")
-        except ConnectionError:
-            activity.set_error(True)
-
-    def _on_add_done(self,
-                     source: GObject.Object,
-                     result: Gio.AsyncResult,
-                     cancellable: Gio.Cancellable,
-                     activity: BackgroundActivity):
-        """Callback to complete async activity"""
-
-        activity.activity_finish(result, self)        
-        self._add_btn.set_label(_('Already in your watchlist'))
-        self._add_btn.set_icon_name('check-plain')
-        self._add_spinner.set_visible(False)
-        
-        # REMOVED: win.refresh call
-        # Reason: Re-loading 1400+ models is unnecessary and freezes the dialog.
-        # Content is already in DB, the _check_needs_refresh mechanism will 
-        # handle it when the user returns to the main screen.
-        
-        activity.end()
-
-    def _get_poster_thread(self, task: Gio.Task, source_object: GObject.Object, task_data: object | None,
-                           cancelable: Gio.Cancellable | None) -> None:
-        """
-        Wraper around a blocking function to run it as a non-blocking.
-
-        Args:
-            task (Gio.Task): the Gio.Task
-            source_object (GObject.Object): task's source object
-            task_data (object or None): task's task data
-            cancellable (Gio.Cancellable or None): task's Gio.Cancellable, or None
-
-        Returns:
-            None
-        """
-
-        if task.return_error_if_cancelled():
-            return
-        outcome = self._get_poster()
-        task.return_value(outcome)
-
-    def _get_poster(self) -> Gio.File:
-        """
-        Returns the poster file from cached data, downloading it if necessary.
-
-        Args:
-            None
-
-        Returns:
-            Gio.File containing the poster
-        """
-
-        files = glob.glob(
-            f'{self.poster_path[1:-4]}.jpg', root_dir=shared.cache_dir)
-        if files:
-            logging.debug(
-                f'{self.poster_path}, cache hit: {shared.cache_dir}/{files[0]}')
-            return Gio.File.new_for_path(f'{shared.cache_dir}/{files[0]}')
-        else:
-            url = f'https://image.tmdb.org/t/p/w500{self.poster_path}'
-            r = requests.get(url)
-            if r.status_code == 200:
-                with open(f'{shared.cache_dir}{self.poster_path}', 'wb') as f:
-                    f.write(r.content)
-            logging.debug(
-                f'{self.poster_path}, downloaded to {shared.cache_dir}{self.poster_path}')
-            return Gio.File.new_for_path(f'{shared.cache_dir}{self.poster_path}')
-
-    def _get_poster_file_finish(self, result: Gio.AsyncResult, caller: GObject.Object) -> int | Gio.File:
-        """
-        Finishes the async operation returning the value.
-
-        Args:
-            result: a Gio.AsyncResult
-            caller: the caller of the task
-
-        Returns:
-            int or Gio.File
-        """
-
-        if not Gio.Task.is_valid(result, caller):
-            return -1
-        return result.propagate_value().value
+                title=C_('Background activity title', 'Add {title}').format(title=self.title),
+                task_function=add),
+            on_done=complete)

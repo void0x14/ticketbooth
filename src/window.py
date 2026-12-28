@@ -3,9 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import glob
 import logging
-import os
 from gettext import gettext as _
 from gettext import pgettext as C_
 
@@ -18,6 +16,7 @@ from .dialogs.add_tmdb_dialog import AddTMDBDialog
 from .views.first_run_view import FirstRunView
 from .views.db_update_view import DbUpdateView
 from .views.main_view import MainView
+from .providers import images
 from .providers.local_provider import LocalProvider as local
 
 
@@ -211,10 +210,6 @@ class TicketboothWindow(Adw.ApplicationWindow):
         shared.schema.bind('separate-watched', self.lookup_action('hide-watched'),
                            'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
-        if shared.schema.get_boolean('onboard-complete'):
-            Gio.NetworkMonitor.get_default().connect(
-                'network-changed', self._on_network_changed)
-
     @Gtk.Template.Callback('_on_close_request')
     def _on_close_request(self, user_data: object | None) -> bool:
         """
@@ -243,10 +238,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
 
         # Cache
         if shared.schema.get_boolean('exit-remove-cache'):
-            files = glob.glob('*.jpg', root_dir=shared.cache_dir)
-            for file in files:
-                os.remove(shared.cache_dir / file)
-            logging.info('Cache deleted')
+            images.clear_previews()
 
         # recent_change reset
         local.reset_recent_change()
@@ -302,25 +294,6 @@ class TicketboothWindow(Adw.ApplicationWindow):
         self._win_stack.set_visible_child_name('main')
         if self._manual_entry_pending:
             self.request_manual_entry()
-
-    def _on_network_changed(self, network_monitor: Gio.NetworkMonitor, network_available: bool) -> None:
-        """
-        Callback for "network-changed" signal.
-        If no network is available, it turns on offline mode.
-
-        Args:
-            network_monitor (Gio.NetworkMonitor): the NetworkMonitor in use
-            network_available (bool): whether or not the network is available
-
-        Returns:
-            None
-        """
-
-        logging.warning(f'Network changed, current status {network_available}')
-        logging.warning(f'Offline mode: {not network_available}')
-
-        shared.schema.set_boolean(
-            'offline-mode', GLib.Variant.new_boolean(not network_available))
 
     def _on_first_run_exit(self, source: Gtk.Widget) -> None:
         """

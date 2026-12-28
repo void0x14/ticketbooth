@@ -41,14 +41,9 @@ class SearchResultModel(GObject.GObject):
 
         if d is not None:
             self.tmdb_id = d['id']
-            self.poster_path = d['poster_path']
-            self.description = re.sub(r'\s{2}', ' ', d['overview'])
-
-            if d['media_type'] == 'movie':
-                self.media_type = d['media_type']
-                self.title = d['title']
-                self.year = d['release_date'][0:4]
-            elif d['media_type'] == 'tv':
-                self.media_type = d['media_type']
-                self.title = d['name']
-                self.year = d['first_air_date'][0:4]
+            self.poster_path = d.get('poster_path') or ''
+            self.description = re.sub(r'\s{2}', ' ', d.get('overview') or '')
+            self.media_type = d['media_type']
+            movie = self.media_type == 'movie'
+            self.title = d.get('title' if movie else 'name') or ''
+            self.year = (d.get('release_date' if movie else 'first_air_date') or '')[:4]

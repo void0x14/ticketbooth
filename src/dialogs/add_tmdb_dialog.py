@@ -4,8 +4,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import logging
+from concurrent.futures import Future
 
-from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, GLib, Gtk
 
 from .. import shared  # type: ignore
 from ..models.search_result_model import SearchResultModel
@@ -35,40 +36,44 @@ class AddTMDBDialog(Adw.Dialog):
 
     def __init__(self):
         super().__init__()
+        self._request = None
+        self.connect('closed', self._cancel_search)
+        self._search_entry.connect('changed', self._cancel_search)
+
+    def _cancel_search(self, widget) -> None:
+        # 'changed' is immediate; 'search-changed' is debounced by GtkSearchEntry.
+        if self._request is not None:
+            self._request.cancel()
+            self._request = None
 
     @Gtk.Template.Callback('_on_searchentry_search_changed')
-    def _on_searchentry_search_changed(self, user_data: object | None) -> None:
-        """
-        Callback for the "seach-changed" signal.
-        Updates the GtkListModel used by the factory to populate the GtkListView.
-
-        Args:
-            user_data (object or None): user data passed to the callback.
-
-        Returns:
-            None
-        """
-
-        logging.info(f'Search query: "{self._search_entry.get_text()}"')
-
-        if self._model.get_property('n-items') > 0:
-            self._model.remove_all()
-
-        if not self._search_entry.get_text():
+    def _on_searchentry_search_changed(self, widget) -> None:
+        self._cancel_search(widget)
+        if not self.get_mapped():
+            return
+        self._model.remove_all()
+        query = self._search_entry.get_text().strip()
+        if not query:
             self._stack.set_visible_child_name('empty')
             return
 
-        response = TMDBProvider().search(query=self._search_entry.get_text())
-        if not response['results']:
-            self._stack.set_visible_child_name('no-results')
-            logging.info('No results for query')
+        self._stack.set_visible_child_name('loading')
+        self._request = shared.API_EXECUTOR.submit(TMDBProvider.search, query)
+        self._request.add_done_callback(lambda task: GLib.idle_add(self._show_results, task))
+
+    def _show_results(self, task: Future) -> None:
+        if self._request is not task:
+            return
+        self._request = None
+        try:
+            results = task.result()['results']
+        except ConnectionError as error:
+            logging.warning('TMDB search failed: %s', error)
+            self._stack.set_visible_child_name('error')
             return
 
-        for result in response['results']:
-            if result['media_type'] in ['movie', 'tv']:
-                search_result = SearchResultModel(result)
-                logging.info(
-                    f'Found [{"movie" if search_result.media_type == "movie" else "TV series"}] {search_result.title}, {search_result.year}')
-                self._model.append(search_result)
-
-        self._stack.set_visible_child_name('results')
+        items = [SearchResultModel(item) for item in results
+                 if isinstance(item, dict) and item.get('media_type') in ('movie', 'tv')
+                 and isinstance(item.get('id'), int)]
+        self._model.splice(0, 0, items)
+        self._stack.set_visible_child_name('results' if items else 'no-results')

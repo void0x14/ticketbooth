@@ -57,6 +57,8 @@ class MainView(Adw.Bin):
     def __init__(self, window):
         super().__init__()
         self.app = window.app
+        self._metadata_update_pending = False
+        self._notification_update_pending = False
 
         # Movies Tab (Navigation Controller)
         self.movies_nav = Adw.NavigationView()
@@ -199,78 +201,49 @@ class MainView(Adw.Bin):
             None
         """
 
-        if not shared.schema.get_boolean('first-run'):
+        if (not shared.schema.get_boolean('first-run')
+                and not shared.schema.get_boolean('offline-mode')):
             self._check_update_content()
 
     def _check_update_content(self) -> None:
-        """
-        Checks if a content update is due, triggering it by adding background activities, if necessary.
-
-        Args:
-            None
-
-        Returns:
-            None
-        """
-
-        last_check = datetime.fromisoformat(
-            shared.schema.get_string('last-update'))
-        frequency = shared.schema.get_string('update-freq')
+        """Queue only due online work, once per check until it completes."""
+        now = datetime.now()
         last_notification_check = datetime.fromisoformat(
             shared.schema.get_string('last-notification-update'))
-
-        if last_notification_check + timedelta(hours=12) < datetime.now():
-            shared.schema.set_string(
-                'last-notification-update', datetime.now().strftime('%Y-%m-%d %H:%M'))
-            logging.info('Starting automatic notification list update...')
+        if (not self._notification_update_pending
+                and last_notification_check + timedelta(hours=12) < now):
+            self._notification_update_pending = True
             BackgroundQueue.add(
                 activity=BackgroundActivity(
                     activity_type=ActivityType.UPDATE,
                     title=C_('Notification List activity title',
                              'Automatic update of notification list'),
-                    task_function=self._update_notification_list),
+                    task_function=self._online_job(self._update_notification_list)),
                 on_done=self._on_notification_list_done)
 
-        logging.debug(
-            f'Last update done on {last_check}, frequency {frequency}')
+        days = {'day': 1, 'week': 7, 'month': 30}.get(shared.schema.get_string('update-freq'))
+        last_check = datetime.fromisoformat(shared.schema.get_string('last-update'))
+        if days is not None and not self._metadata_update_pending and last_check + timedelta(days=days) < now:
+            self._metadata_update_pending = True
+            BackgroundQueue.add(
+                activity=BackgroundActivity(
+                    activity_type=ActivityType.UPDATE,
+                    title=C_('Background activity title', 'Automatic update'),
+                    task_function=self._online_job(self._update_content)),
+                on_done=self._on_update_done)
 
-        run = True
-        match frequency:
-            case 'day':
-                if last_check + timedelta(days=1) < datetime.now():
-                    logging.info('Starting automatic update...')
-                    BackgroundQueue.add(
-                        activity=BackgroundActivity(
-                            activity_type=ActivityType.UPDATE,
-                            title=C_('Background activity title',
-                                     'Automatic update'),
-                            task_function=self._update_content),
-                        on_done=self._on_update_done)
-            case 'week':
-                if last_check + timedelta(days=7) < datetime.now():
-                    logging.info('Starting automatic update...')
-                    BackgroundQueue.add(
-                        activity=BackgroundActivity(
-                            activity_type=ActivityType.UPDATE,
-                            title=C_('Background activity title',
-                                     'Automatic update'),
-                            task_function=self._update_content),
-                        on_done=self._on_update_done)
-            case 'month':
-                if last_check + timedelta(days=30) < datetime.now():
-                    logging.info('Starting automatic update...')
-                    BackgroundQueue.add(
-                        activity=BackgroundActivity(
-                            activity_type=ActivityType.UPDATE,
-                            title=C_('Background activity title',
-                                     'Automatic update'),
-                            task_function=self._update_content),
-                        on_done=self._on_update_done)
-            case 'never':
-                return
-
-        shared.schema.set_string(
-            'last-update', datetime.now().strftime('%Y-%m-%d'))
+    @staticmethod
+    def _online_job(worker):
+        def run(activity):
+            if shared.schema.get_boolean('offline-mode'):
+                return False
+            try:
+                worker(activity)
+                return True
+            except Exception as error:
+                logging.warning('Automatic metadata job stopped (%s)', type(error).__name__)
+                return False
+        return run
 
     def _update_content(self, activity: BackgroundActivity) -> None:
         """
@@ -304,8 +277,13 @@ class MainView(Adw.Bin):
                         activity: BackgroundActivity):
         """Callback to complete async activity"""
 
+        self._metadata_update_pending = False
+        if activity.activity_finish(result, source) is True:
+            shared.schema.set_string('last-update', datetime.now().strftime('%Y-%m-%d'))
+            logging.info('Automatic update done')
+        else:
+            activity.error()
         self.refresh()
-        logging.info('Automatic update done')
         activity.end()
 
     def _update_notification_list(self, activity: BackgroundActivity) -> None:
@@ -564,8 +542,13 @@ class MainView(Adw.Bin):
                                    activity: BackgroundActivity):
         """Callback to complete async activity"""
 
+        self._notification_update_pending = False
+        if activity.activity_finish(result, source) is True:
+            shared.schema.set_string('last-notification-update', datetime.now().strftime('%Y-%m-%d %H:%M'))
+            logging.info('Automatic notification list update done')
+        else:
+            activity.error()
         self.refresh()
-        logging.info('Automatic notification list update done')
         activity.end()
 
     def refresh(self, show_loading: bool = True) -> None:

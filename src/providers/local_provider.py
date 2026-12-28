@@ -382,6 +382,17 @@ class LocalProvider:
         LocalProvider.create_languages_table()
 
     @staticmethod
+    def update_languages() -> None:
+        """Fetch before locking SQLite, then publish all languages together."""
+        languages = tmdb.get_languages()
+        with sqlite3.connect(shared.db) as connection:
+            connection.executemany(
+                """INSERT INTO languages (iso_639_1, name) VALUES (?, ?)
+                   ON CONFLICT(iso_639_1) DO UPDATE SET name = excluded.name""",
+                ((item['iso_639_1'], item['name'] or item['english_name']) for item in languages))
+        LocalProvider.get_language_by_code.cache_clear()
+
+    @staticmethod
     def add_language(language: LanguageModel) -> int | None:
         """
         Inserts the provided LanguageModel in the languages table.
@@ -489,8 +500,20 @@ class LocalProvider:
 
         if not serie:
             serie = SeriesModel(tmdb.get_serie(id))
+        return LocalProvider._save_series(serie)
 
+    @staticmethod
+    def _save_series(serie: SeriesModel, *, replace_id: str | None = None) -> int | None:
+        """Commit a show, its seasons and episodes as a single transaction."""
         with sqlite3.connect(shared.db) as connection:
+            if replace_id is not None:
+                # Cascade inside this transaction. Any insert error must restore
+                # the original show, including episode watch state and notes.
+                connection.execute('PRAGMA foreign_keys = ON')
+                removed = connection.execute('DELETE FROM series WHERE id = ?', (replace_id,))
+                if not removed.rowcount:
+                    raise LookupError('Series was removed during refresh')
+
             sql = """INSERT INTO series (
                 activate_notification,
                 add_date,
@@ -576,10 +599,7 @@ class LocalProvider:
                         episode.watched
                     ))
 
-            connection.commit()
-            connection.cursor().close()
-            logging.debug(
-                f'[db] Add {serie.title}, {serie.release_date}: {result.lastrowid}')
+        logging.debug('Saved series %s', serie.id)
         return result.lastrowid
 
     @staticmethod
@@ -1249,25 +1269,10 @@ class LocalProvider:
         Returns:
             int or None containing the id of the last modified row
         """
-        # Save episodes statuses before delete
-        watched_episodes = []
-        for season in old.seasons:  # type: ignore
-            for episode in season.episodes:
-                if episode.watched:
-                    watched_episodes.append(episode.id)
-
-        # remove series but not the posters, therefore not calling remove_series()
-        # TODO Handle if the poster changes, the same problem in update_movie
-        with sqlite3.connect(shared.db) as connection:
-            connection.cursor().execute('PRAGMA foreign_keys = ON;')
-
-            sql = """DELETE FROM series WHERE id = ?"""
-            result = connection.cursor().execute(sql, (old.id,))
-            connection.commit()
-            connection.cursor().close()
-            logging.debug(f'[db] TV series {id}, deleted: {result.lastrowid}')
-
-        # Copy all flags that get reset but are still needed from the old to the new soon_release is automatically set in SeriesModel
+        # Materialize lazy models before deleting anything. An indexed lookup
+        # also keeps long-running series refreshes linear in the episode count.
+        watched = {episode.id for season in old.seasons
+                   for episode in season.episodes if episode.watched}
         new.activate_notification = old.activate_notification
         new.add_date = old.add_date
         new.new_release = old.new_release
@@ -1275,20 +1280,13 @@ class LocalProvider:
         new.watched = old.watched
         new.notes = old.notes
 
-        # Restore episodes statuses if they match before addition
-        for idx, season in enumerate(new.seasons):
-            for jdx, episode in enumerate(season.episodes):
-                try:
-                    watched_episodes.index(episode.id)
-                    new.seasons[idx].episodes[jdx].watched = True
-                except ValueError:
-                    new.seasons[idx].episodes[jdx].watched = False
-                    # we have found a new episode therefore the watched flag needs to be set to false
+        for season in new.seasons:
+            for episode in season.episodes:
+                episode.watched = episode.id in watched
+                if not episode.watched:
                     new.watched = False
 
-        LocalProvider.add_series(serie=new)
-
-        return result.lastrowid
+        return LocalProvider._save_series(new, replace_id=old.id)
 
     @staticmethod
     def mark_watched_episode(id: str, watched: bool) -> int | None:

@@ -3,159 +3,120 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import os
+"""The small subset of the TMDB v3 API used by Ticket Booth."""
 
-import tmdbsimple as tmdb
+import json
+import os
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import shared  # type: ignore
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The fixed HTTPS endpoints must not forward the user's key elsewhere.
+        return None
+
+
+def _fetch(url: str, limit: int) -> bytes:
+    """Make one bounded GET. Errors must not include query text or API keys."""
+    request = Request(url, headers={'User-Agent': f'TicketBooth/{shared.VERSION}'})
+    try:
+        with build_opener(_NoRedirect).open(request, timeout=10) as response:
+            if response.status != 200:
+                raise ValueError
+            data = response.read(limit + 1)
+            length = response.getheader('Content-Length')
+            if not data or len(data) > limit or (length and len(data) != int(length)):
+                raise ValueError
+            return data
+    except HTTPError as error:
+        error.close()
+        raise ConnectionError(f'TMDB returned HTTP {error.code}') from None
+    except (OSError, HTTPException, ValueError):
+        raise ConnectionError('Could not retrieve a complete TMDB response') from None
+
+
 class TMDBProvider:
-    """
-    This class provides methods to interface with the TMDB API.
+    _key = (shared.schema.get_string('own-tmdb-key')
+            if shared.schema.get_boolean('use-own-tmdb-key')
+            else os.environ.get('TMDB_KEY', ''))
 
-    Properties:
-        None
+    @classmethod
+    def _get(cls, endpoint: str, *, key: str | None = None, **params) -> dict | list:
+        if endpoint != 'configuration/languages' and shared.schema.get_boolean('offline-mode'):
+            raise ConnectionError('Offline mode is enabled')
+        key = cls._key if key is None else key
+        if not key:
+            raise ConnectionError('Missing TMDB API key')
+        query = urlencode(dict(params, api_key=key))
+        raw = _fetch(f'https://api.themoviedb.org/3/{endpoint}?{query}', 8 * 1024 * 1024)
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise ConnectionError('Invalid TMDB JSON') from None
+        if endpoint == 'configuration/languages':
+            if isinstance(data, list) and data and all(
+                isinstance(item, dict) and item.get('iso_639_1')
+                and 'name' in item and 'english_name' in item for item in data
+            ):
+                return data
+        elif isinstance(data, dict):
+            if endpoint == 'search/multi':
+                if isinstance(data.get('results'), list):
+                    return data
+            elif '/season/' in endpoint:
+                if isinstance(data.get('episodes'), list):
+                    return data
+            elif data.get('id') == int(endpoint.split('/')[-1]):
+                return data
+        raise ConnectionError('Unexpected TMDB response')
 
-    Methods:
-        search(query: str, lang: str or None): Searches the API for the given query
-        get_languages(): Retrieves all available languages usable with the API
-        get_movie(id: int, lang: str): Retrieves general information about a movie.
-        get_serie(id: int, lang: str): Retrieves general information about a tv series.
-        get_season_episodes(id: int, series:int, lang: str): Retrieves information about the episodes in a season.
-    """
+    @classmethod
+    def search(cls, query: str, lang: str | None = None) -> dict:
+        return cls._get('search/multi', query=query, include_adult='false',
+                        language=lang or shared.schema.get_string('tmdb-lang'))
 
-    if shared.schema.get_boolean('use-own-tmdb-key'):
-        tmdb.API_KEY = shared.schema.get_string('own-tmdb-key')
-    else:
-        tmdb.API_KEY = os.environ.get('TMDB_KEY')
+    @classmethod
+    def get_languages(cls) -> list:
+        return cls._get('configuration/languages')
 
-    def __init__(self):
-        super().__init__()
+    @classmethod
+    def get_movie(cls, id: int, lang: str | None = None) -> dict:
+        return cls._get(f'movie/{int(id)}', language=lang or shared.schema.get_string('tmdb-lang'))
 
-    @staticmethod
-    def search(query: str, lang: str | None = None) -> dict:
-        """
-        Searches the API for the given query.
+    @classmethod
+    def get_serie(cls, id: int, lang: str | None = None) -> dict:
+        return cls._get(f'tv/{int(id)}', language=lang or shared.schema.get_string('tmdb-lang'))
 
-        Args:
-            query (str): a query to lookup
-            lang (str or None): the prefered language for the results (ISO 639-1 format)
-
-        Returns:
-            dict containg the API result.
-        """
-
-        if not lang:
-            lang = shared.schema.get_string('tmdb-lang')
-
-        return tmdb.Search().multi(query=query, language=lang, include_adult=False)
-
-    @staticmethod
-    def get_languages() -> dict:
-        """
-        Retrieves all available languages usable with the API
-
-        Args:
-            None
-
-        Returns:
-            dict containg the API result.
-        """
-
-        return tmdb.Configuration().languages()
-
-    @staticmethod
-    def get_movie(id: int, lang: str | None = None) -> dict:
-        """
-        Retrieves general information about the movie with the provided id.
-
-        Args:
-            id (int): id of the movie
-            lang (str): the prefered language for the results (optional)
-
-        Returns:
-            dict containg the API result.
-        """
-        if not lang:
-            lang = shared.schema.get_string('tmdb-lang')
-
-        return tmdb.Movies(id).info(language=lang)
+    @classmethod
+    def get_season_episodes(cls, id: int, season: int, lang: str | None = None) -> list:
+        data = cls._get(f'tv/{int(id)}/season/{int(season)}',
+                        language=lang or shared.schema.get_string('tmdb-lang'))
+        return data['episodes']
 
     @staticmethod
-    def get_serie(id: int, lang: str | None = None) -> dict:
-        """
-        Retrieves general information about the tv series with the provided id.
+    def get_image(path: str) -> bytes:
+        if shared.schema.get_boolean('offline-mode'):
+            raise ConnectionError('Offline mode is enabled')
+        return _fetch(f'https://image.tmdb.org/t/p/w500{path}', 8 * 1024 * 1024)
 
-        Args:
-            id (int): id of the tv series
-            lang (str): the prefered language for the results (optional)
+    @classmethod
+    def check_key(cls, key: str) -> None:
+        """Validate a candidate without changing credentials for active jobs."""
+        cls._get('configuration/languages', key=key)
 
-        Returns:
-            dict containg the API result
-        """
-        if not lang:
-            lang = shared.schema.get_string('tmdb-lang')
-            
-        return tmdb.TV(id).info(language=lang)
+    @classmethod
+    def set_key(cls, key: str) -> None:
+        cls._key = key
 
-    @staticmethod
-    def get_season_episodes(id: int, season: int, lang: str | None = None) -> dict:
-        """
-        Retrieves information about the episodes in a season for the specified tv series.
-
-        Args:
-            id (int): id of the tv series
-            season (int): season number
-            lang (str): the prefered language for the results (optional)
-
-        Returns:
-            dict containg the API result.
-        """
-
-        if not lang:
-            lang = shared.schema.get_string('tmdb-lang')
-
-        return tmdb.TV_Seasons(id, season).info(language=lang)['episodes']
-
-    @staticmethod
-    def set_key(key: str) -> None:
-        """
-        Sets the API in use.
-
-        Args:
-            key (str): key to use
-
-        Returns:
-            None
-        """
-
-        tmdb.API_KEY = key
-
-    @staticmethod
-    def get_key() -> str:
-        """
-        Gets the API in use.
-
-        Args:
-            None
-
-        Returns:
-            str with the key in use
-        """
-
-        return tmdb.API_KEY
+    @classmethod
+    def get_key(cls) -> str:
+        return cls._key
 
     @staticmethod
     def get_builtin_key() -> str:
-        """
-        Gets the builtin API key.
-
-        Args:
-            None
-
-        Returns:
-            str with the builtin key
-        """
-
-        return os.environ.get('TMDB_KEY')  # type: ignore
+        return os.environ.get('TMDB_KEY', '')

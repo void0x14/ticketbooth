@@ -3,12 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import locale
 import logging
-import os
-import sqlite3
-import time
-from datetime import datetime, timedelta
 from gettext import gettext as _
 
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
@@ -50,104 +45,76 @@ class DbUpdateView(Adw.Bin):
         'exit': (GObject.SIGNAL_RUN_FIRST, None, ()),
     }
 
-    _cancellable = Gio.Cancellable.new()
-
     def __init__(self):
         super().__init__()
+        self._cancellable = Gio.Cancellable()
+        self.connect('unmap', self._cancel_update)
 
     @Gtk.Template.Callback('_on_map')
-    def _on_map(self, user_data: object | None) -> None:
-        """
-        Callback for "map" signal.
-        Creates the directories and tables in the local db, sets the tmdb results language based on the locale, and attempts to download required data if connected to the Internet.
-
-        Args:
-            user_data (object or None): user data passed to the callback.
-
-        Returns:
-            None
-        """
-        
-
-        logging.info('Updating Database...')
-
+    def _on_map(self, widget) -> None:
+        # Local schema changes are needed even if online metadata is skipped.
         local.update_movies_table()
         local.update_series_table()
-
-        logging.info('Added new Columns to Database')
-
         if shared.schema.get_boolean('offline-mode'):
-            self.emit('exit')
-        logging.info('Refetching Data from TMDB...')
-        self.task = Gio.Task.new()
-        self.task.run_in_thread(
-            lambda*_:self._fetch_data_from_tmdb()
-        )
-       
+            # The parent connects the exit signal after making this view visible.
+            GLib.idle_add(self.emit, 'exit')
+            return
 
-    @Gtk.Template.Callback('_on_offline_btn_clicked')
-    def _on_offline_btn_clicked(self, user_data: object | None) -> None:
-        """
-        Callback for "clicked" signal.
-        Stops the background network check and sets the app in offline mode. An option to retry on next launch is
-        provided.
+        self._cancellable = Gio.Cancellable()
+        token = self._cancellable
+        task = shared.API_EXECUTOR.submit(self._fetch_data_from_tmdb, token)
+        task.add_done_callback(lambda result: GLib.idle_add(self._update_done, token, result))
 
-        Args:
-            user_data (object or None): user data passed to the callback.
-
-        Returns:
-            None
-        """
-
+    def _cancel_update(self, widget) -> None:
         self._cancellable.cancel()
 
+    @Gtk.Template.Callback('_on_offline_btn_clicked')
+    def _on_offline_btn_clicked(self, widget) -> None:
+        self._cancel_update(widget)
         shared.schema.set_boolean('offline-mode', True)
-        logging.info('[Update] Offline mode enabled')
-        if not self._retry_check_btn.get_active():
-            shared.schema.set_boolean('db-needs-update', False)
-            logging.info('[Update] Database update partially complete')
-
-        logging.info('[Update] Database update not completed, retrying on next run')
+        shared.schema.set_boolean('db-needs-update', self._retry_check_btn.get_active())
         self.emit('exit')
 
-    def _fetch_data_from_tmdb(self) :
-        with sqlite3.connect(shared.db) as connection: 
+    def _fetch_data_from_tmdb(self, token: Gio.Cancellable) -> None:
+        """Only metadata and database work belongs on the worker thread."""
+        movies = [item for item in local.get_all_movies() if not item.manual]
+        series = [item for item in local.get_all_series() if not item.manual]
+        total = len(movies) + len(series)
+        for index, movie in enumerate(movies, 1):
+            if token.is_cancelled():
+                return
+            updated = MovieModel(tmdb.get_movie(movie.id))
+            if token.is_cancelled():
+                return
+            local.update_movie(movie, updated)
+            local.set_soon_release_status(movie.id, updated.soon_release, movie=True)
+            GLib.idle_add(self._show_progress, token, index / total)
 
-            movies = local.get_all_movies()
-            series = local.get_all_series()
-            
-            total = len(movies) + len(series)
-            counter = 0
-            for movie in movies:
-                if not movie.manual:
-                    new_movie = MovieModel(tmdb.get_movie(movie.id))
-                    #Check if the soon_release flag should be set, that is the case if the movie is set to release in less than 14 days
-                    if len(movie.release_date) > 0 and datetime.strptime(movie.release_date, '%Y-%m-%d') < datetime.now() + timedelta(days=shared.SOON_RELEASE_THRESHOLD_MOVIE):
-                        #Writing to the local db since update_movie updates entry of the local db
-                        local.set_soon_release_status(movie.id, True, True)
-                    local.update_movie(movie, new_movie)
-                    counter += 1
-                    self._progress_bar.set_fraction(counter/total)
+        for index, show in enumerate(series, len(movies) + 1):
+            if token.is_cancelled():
+                return
+            updated = SeriesModel(tmdb.get_serie(show.id))
+            if token.is_cancelled():
+                return
+            local.update_series(show, updated)
+            GLib.idle_add(self._show_progress, token, index / total)
 
-            for serie in series:
-                if not serie.manual:
-                    new_serie = SeriesModel(tmdb.get_serie(serie.id))
-                     #Check if the soon_release flag should be set, that is the case if the next episode is less than 7 days away
-                    compare_date = new_serie.next_air_date
-                    if len(compare_date) > 0 and datetime.strptime(compare_date, '%Y-%m-%d') < datetime.now() + timedelta(days=shared.SOON_RELEASE_THRESHOLD_SERIES):
-                        #Writing to variable since update_series deletes local db entry and creates a new entry with flags from argument
-                        serie.soon_release = True
-                    local.update_series(serie, new_serie)
-                    counter += 1
-                    self._progress_bar.set_fraction(counter/total)
+    def _show_progress(self, token, fraction) -> None:
+        if token is self._cancellable and not token.is_cancelled():
+            self._progress_bar.set_fraction(fraction)
 
-        logging.info('Fetched Data from TMDB.')
+    def _update_done(self, token, task) -> None:
+        if token is not self._cancellable or token.is_cancelled():
+            return
+        if task.exception() is not None:
+            logging.warning('Watchlist refresh failed: %s', task.exception())
+            self._update_progress_page.set_title(_('Could Not Update Watchlist'))
+            self._update_progress_page.set_description(
+                _('Continue offline. You can retry the update the next time you open Ticket Booth.'))
+            return
+        self._progress_bar.set_fraction(1)
+        self._carousel.scroll_to(self._notification_question, True)
 
-        #Go to next page in the carousel
-        index = int(self._carousel.get_position())
-        next_page = self._carousel.get_nth_page(index + 1)
-        self._carousel.scroll_to(next_page, True)
-          
     @Gtk.Template.Callback('_on_deactivate_btn_clicked')
     def _on_btn_deactivate_clicked(self, user_data: object | None) -> None:
         """
