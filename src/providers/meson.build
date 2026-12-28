@@ -18,6 +18,8 @@ sources = [
   'library_compare.py',
   'library_query.py',
   'library_schema.py',
+  'series_progress.py',
+  'library_location.py',
   'seriesguide.py',
 ]
 

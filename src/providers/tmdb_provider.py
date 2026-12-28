@@ -24,7 +24,7 @@ class TMDBProvider:
         return TMDBClient(
             api_key=cls.get_key(),
             language=lang or shared.schema.get_string('tmdb-lang'),
-            offline=shared.schema.get_boolean('offline-mode'),
+            offline=shared.network_settings.get_boolean('offline-mode'),
             version=shared.VERSION,
         )
 

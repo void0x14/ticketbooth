@@ -8,6 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 from .library_archive import LIBRARY_ID, read_manifest, read_manual_ids
 from .library_schema import has_manual_ids
+from .series_progress import episode_is_available, last_aired, normalize_progress
 from .title_source import from_library
 
 
@@ -88,12 +89,13 @@ def _child_id(row, seen):
     return identifier
 
 
-def _episodes(shows):
+def _episodes(shows, unavailable=None):
     """Only trust provider IDs with consistent parents, never a display number."""
     season_ids, episode_ids = set(), set()
     for show in shows:
         show_id = show['id']
         tmdb = show['manual'] == 0 and from_library('series', show_id, False) is not None
+        latest = last_aired(show.get('last_episode_number')) if unavailable is not None else None
         numbers = set()
         for season in _children(show, 'seasons'):
             season_id = _child_id(season, season_ids)
@@ -117,10 +119,16 @@ def _episodes(shows):
                     yield 'episode', None, identifier, None
                     continue
                 identity = ('tmdb_id', (show_id, season_id, identifier))
+                episode_number = episode.get('number')
+                if (unavailable is not None and type(episode_number) is int
+                        and not episode_is_available(False, latest, show.get('last_air_date'),
+                            show.get('next_air_date'), show.get('status'), show.get('release_date'),
+                            number, episode_number)):
+                    unavailable.add(identifier)
                 yield 'episode', identity, identifier, {'watched': watched}
 
 
-def _archive_titles(path, side):
+def _archive_titles(path, side, unavailable=None):
     """Finish validating the snapshot before opening a live write transaction."""
     try:
         with ZipFile(path) as archive:
@@ -130,7 +138,7 @@ def _archive_titles(path, side):
             if type(version) is not int:
                 raise ValueError('Invalid library version')
         records = list(_titles(data))
-        records.extend(_episodes(data['series']))
+        records.extend(_episodes(data['series'], unavailable))
         return records
     except (OSError, BadZipFile, RuntimeError) as error:
         raise ValueError(f'Cannot open {side} library archive') from error
@@ -152,12 +160,13 @@ def _check_local_size(db):
     return titles
 
 
-def _live_titles(db):
+def _live_titles(db, unavailable):
     """Read just the fields and parent relationships needed for the comparison."""
     data = {'version': 2}
     titles = _check_local_size(db)
     for table, kind in _KINDS.items():
-        fields = 'id, manual, notes, watched' if kind == 'movie' else 'id, manual, notes'
+        fields = ('id, manual, notes, watched' if kind == 'movie' else
+                  'id, manual, notes, last_episode_number, last_air_date, next_air_date, status, release_date')
         data[table] = [dict(row) for row in db.execute(f'SELECT {fields} FROM {table} ORDER BY rowid')]
 
     if has_manual_ids(db):
@@ -179,12 +188,12 @@ def _live_titles(db):
             raise ValueError('Missing or ambiguous local season parent')
         seasons[key] = dict(row)
         shows[key[0]].setdefault('seasons', []).append(seasons[key])
-    for row in db.execute('SELECT id, season_number, show_id, watched FROM episodes ORDER BY rowid'):
+    for row in db.execute('SELECT id, number, season_number, show_id, watched FROM episodes ORDER BY rowid'):
         parent = seasons.get((str(row['show_id']), row['season_number']))
         if parent is None:
             raise ValueError('Missing local episode parent')
         parent.setdefault('episodes', []).append(dict(row))
-    records.extend(_episodes(data['series']))
+    records.extend(_episodes(data['series'], unavailable))
     return records
 
 
@@ -199,7 +208,7 @@ def _decision(base, local, incoming):
     return 'conflict'
 
 
-def _plan(base, local, incoming):
+def _plan(base, local, incoming, unavailable):
     """Keep private write parameters separate from the public report."""
     titles = {}
     unresolved = []
@@ -231,6 +240,10 @@ def _plan(base, local, incoming):
         decisions = {}
         for field, value in original.items():
             decision = _decision(value, here[field], there[field])
+            if (kind == 'episode' and decision == 'incoming' and there[field]
+                    and ids['local'] in unavailable):
+                unresolved.append(title | {'reason': 'episode_not_aired'})
+                continue
             if decision:
                 decisions[field] = decision
                 if decision == 'conflict':
@@ -249,27 +262,15 @@ def _plan(base, local, incoming):
 
 
 def _refresh_series(db, changed_shows):
-    """One pass over all receiving episodes, including unmatched local ones."""
-    rows = db.execute('SELECT show_id, min(watched IS 1) FROM episodes GROUP BY show_id')
-    for identifier, watched in rows:
-        if str(identifier) not in changed_shows:
-            continue
-        # Follow desktop completion behavior without copying notification settings.
-        result = db.execute('UPDATE series SET watched = ?, '
-                            'new_release = CASE WHEN ? THEN 0 ELSE new_release END, '
-                            'soon_release = CASE WHEN ? THEN 0 ELSE soon_release END WHERE id = ?',
-                            (watched, watched, watched, str(identifier)))
-        if result.rowcount != 1:
-            raise ValueError('Could not refresh local series')
-        changed_shows.remove(str(identifier))
-    if changed_shows:
-        raise ValueError('Missing local series progress')
+    """Refresh release-aware progress after importing episode history."""
+    normalize_progress(db, changed_shows, mark_notification_read=True)
 
 
 def compare_libraries(base: Path, local: Path, incoming: Path) -> dict:
     """Plan a merge without returning private values or changing any input."""
-    report, _, _ = _plan(_archive_titles(base, 'base'), _archive_titles(local, 'local'),
-                         _archive_titles(incoming, 'incoming'))
+    unavailable = set()
+    report, _, _ = _plan(_archive_titles(base, 'base'), _archive_titles(local, 'local', unavailable),
+                         _archive_titles(incoming, 'incoming'), unavailable)
     return report
 
 
@@ -286,7 +287,9 @@ def apply_library_edits(directory: Path, base: Path, incoming: Path) -> dict:
             # Default sqlite3 decoding errors can echo part of a private note.
             db.text_factory = bytes.decode
             db.execute('BEGIN IMMEDIATE')
-            report, updates, changed_shows = _plan(original, _live_titles(db), other)
+            unavailable = set()
+            local = _live_titles(db, unavailable)
+            report, updates, changed_shows = _plan(original, local, other, unavailable)
             if report['conflicts']:
                 db.rollback()
                 return report | {'applied': 0}

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import library_schema
+from . import library_schema, series_progress
 from .library_archive import _unique_object
 from .title_source import TitleSource
 
@@ -167,10 +167,9 @@ def _import_episodes(db, show_id, seasons, stored, prefix, summary):
     counts = Counter(season for season, _ in stored_episodes)
     db.executemany('UPDATE seasons SET episodes_number=? WHERE id=?',
                    ((counts[number], stored_seasons[number]) for number in seen_seasons))
-    complete = (bool(stored_episodes) and len(counts) == len(stored_seasons)
-                and all(watched for _, watched in stored_episodes.values()))
-    db.execute('UPDATE series SET seasons_number=?, episodes_number=?, watched=? WHERE id=?',
-               (len(stored_seasons), len(stored_episodes), complete, show_id))
+    db.execute('UPDATE series SET seasons_number=?, episodes_number=? WHERE id=?',
+               (len(stored_seasons), len(stored_episodes), show_id))
+    series_progress.refresh_progress(db, show_id)
 
 
 def _import_title(db, record, kind, prefix, summary, seen, local_shows):
@@ -229,7 +228,7 @@ def _import_title(db, record, kind, prefix, summary, seen, local_shows):
     _import_episodes(db, identifier, seasons, local_shows[identifier], prefix, summary)
 
 
-def import_seriesguide(directory: Path, source: Path, prefix: str) -> ImportSummary:
+def import_seriesguide(directory: Path, source: Path, prefix: str, *, create_db: bool = True) -> ImportSummary:
     """Merge one export atomically. A bad record invalidates the entire file."""
     # Bound the bytes actually read, including if the file grows after selection.
     with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK), 'rb') as stream:
@@ -245,14 +244,17 @@ def import_seriesguide(directory: Path, source: Path, prefix: str) -> ImportSumm
     del contents
     if not records:
         raise ValueError('Empty SeriesGuide export')
-    if not directory.exists() and (directory.parent / 'data.db').exists():
+    if create_db and not directory.exists() and (directory.parent / 'data.db').exists():
         raise ValueError('Open Ticket Booth to migrate the legacy library before importing')
 
-    directory.mkdir(parents=True, exist_ok=True)
+    if create_db:
+        directory.mkdir(parents=True, exist_ok=True)
     summary = ImportSummary()
     seen = set()
     kind = 'series' if 'seasons' in records[0] else 'movie'
-    with closing(sqlite3.connect(directory / 'data.db')) as db, db:
+    mode = 'rwc' if create_db else 'rw'
+    database = (directory / 'data.db').as_uri() + f'?mode={mode}'
+    with closing(sqlite3.connect(database, uri=True)) as db, db:
         db.execute('PRAGMA foreign_keys = ON')
         db.execute('BEGIN IMMEDIATE')
         for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,

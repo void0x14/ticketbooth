@@ -17,7 +17,9 @@ gi.require_version('Adw', '1')
 import logging
 import os
 import platform
+import sqlite3
 import sys
+from contextlib import ExitStack
 from gettext import gettext as _
 from gettext import pgettext as C_
 from typing import Callable
@@ -101,6 +103,14 @@ class TicketboothApplication(Adw.Application):
         logging.debug('─' * 37)
 
         self.create_action('quit', lambda *_: self.quit(), ['<primary>q'])
+        self._library = ExitStack()
+        try:
+            shared.use_library(self._library.enter_context(shared.location.active(writable=True)))
+        except (OSError, ValueError, sqlite3.Error) as error:
+            logging.error('Cannot open the selected library: %s', error)
+            self._library = None
+            return
+        self.connect('shutdown', lambda *_: self._library.close())
         self.create_action('about', self.on_about_action)
         self.create_action('preferences', self.on_preferences_action, ['<primary>comma'])
         self.create_action('export', self.do_export)
@@ -130,11 +140,35 @@ class TicketboothApplication(Adw.Application):
         """
         win = self.props.active_window
         if not win:
-            win = TicketboothWindow(application=self)
+            if self._library is None:
+                win = self._unavailable_library()
+            else:
+                win = TicketboothWindow(application=self)
 
         logging.debug('Window open')
 
         win.present()
+
+    def _unavailable_library(self):
+        page = Adw.StatusPage(
+            icon_name='folder-symbolic', title=_('Library Unavailable'),
+            description=_('Check folder access, finish syncing, or close other copies of Ticket Booth. '
+                          'Restart to try again. Returning to the default does not delete either library.'))
+        button = Gtk.Button(label=_('Use Default Folder and Quit'), halign=Gtk.Align.CENTER)
+        button.connect('clicked', self._reset_library, page)
+        page.set_child(button)
+        view = Adw.ToolbarView(content=page)
+        view.add_top_bar(Adw.HeaderBar())
+        return Adw.ApplicationWindow(application=self, title=shared.APP_NAME, content=view,
+                                     default_width=520, default_height=500)
+
+    def _reset_library(self, _button, page):
+        try:
+            shared.location.reset()
+        except OSError:
+            page.set_description(_('Could not save the library location. Check folder permissions.'))
+            return
+        self.quit()
 
     def on_about_action(self, widget: Gtk.Widget, user_data: object | None):
         """Callback for the app.about action."""
@@ -302,7 +336,7 @@ class TicketboothApplication(Adw.Application):
 
 
     def _set_import_enabled(self, enabled: bool) -> None:
-        for name in ('import', 'import-seriesguide', 'import-griffith'):
+        for name in ('import', 'import-seriesguide', 'import-griffith', 'quit'):
             self.lookup_action(name).set_enabled(enabled)
 
     def do_import(self, action: Gio.SimpleAction, parameter: GLib.Variant | None) -> None:
@@ -311,10 +345,12 @@ class TicketboothApplication(Adw.Application):
         if window is None:
             return
 
+        self.hold()
         self._set_import_enabled(False)
 
         def release():
             self._set_import_enabled(True)
+            self.release()
 
         if action.get_name() == 'import-griffith':
             choose_griffith_file(window, release)
@@ -364,7 +400,7 @@ class TicketboothApplication(Adw.Application):
                 if response != 'import' or not window.get_visible():
                     release()
                     return
-                self._run_import(window, path, destination, seriesguide)
+                self._run_import(window, path, destination, seriesguide, release)
 
             confirm.connect('response', respond)
             confirm.present(window)
@@ -382,7 +418,7 @@ class TicketboothApplication(Adw.Application):
         dialog.set_default_response('ok')
         dialog.present(window)
 
-    def _run_import(self, window, path: str, destination: Path, seriesguide: bool) -> None:
+    def _run_import(self, window, path: str, destination: Path, seriesguide: bool, release) -> None:
         """Read asynchronously; SQLite serializes writes by independent processes."""
         summary: ImportSummary | None = None
         too_large = False
@@ -392,7 +428,8 @@ class TicketboothApplication(Adw.Application):
             if not seriesguide:
                 return local.import_data(path)
             try:
-                summary = import_seriesguide(destination, Path(path), shared.PREFIX)
+                summary = import_seriesguide(destination, Path(path), shared.PREFIX,
+                                             create_db=(destination == shared.location.default))
                 local.get_language_by_code.cache_clear()
                 return True
             except SeriesGuideSizeError:
@@ -408,7 +445,7 @@ class TicketboothApplication(Adw.Application):
             if not success:
                 activity.error()
             activity.end()
-            self._set_import_enabled(True)
+            release()
             if not window.get_visible():
                 return
 
