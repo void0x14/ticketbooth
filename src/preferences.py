@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import logging
+import sqlite3
 from gettext import gettext as _
 from gettext import pgettext as C_
 from pathlib import Path
@@ -38,6 +39,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
     _cache_row = Gtk.Template.Child()
     _data_row = Gtk.Template.Child()
     _search_links_group = Gtk.Template.Child()
+    _library_row = Gtk.Template.Child()
+    _default_row = Gtk.Template.Child()
 
     def __init__(self):
         super().__init__()
@@ -71,6 +74,71 @@ class PreferencesDialog(Adw.PreferencesDialog):
             f'Toggled clear cache on exit: {self._exit_cache_switch.get_active()}'))
         for template in shared.schema.get_strv('search-links'):
             self._add_search_row(template)
+        self._show_location()
+
+    def _show_location(self) -> None:
+        folder, identity = shared.location.selected()
+        text = str(shared.data_dir)
+        if folder != shared.data_dir:
+            text += '\n' + _('After restart: {folder}').format(folder=folder)
+        self._library_row.set_subtitle(text)
+        self._default_row.set_visible(identity is not None)
+
+    @Gtk.Template.Callback()
+    def _on_library_choose(self, _row):
+        dialog = Gtk.FileDialog(title=_('Choose an Empty Folder or a Ticket Booth Library'))
+        dialog.select_folder(self.get_root(), None, self._on_folder_selected)
+
+    def _on_folder_selected(self, dialog, result):
+        try:
+            path = dialog.select_folder_finish(result).get_path()
+            if not path:
+                raise ValueError('Expected a local path')
+            folder = Path(path).resolve(strict=True)
+            if folder == shared.location.default.resolve():
+                self._on_library_reset(None)
+                return
+            create = not any(folder.iterdir())
+        except GLib.Error as error:
+            if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                self._location_error()
+            return
+        except (ValueError, OSError):
+            self._location_error()
+            return
+        heading = _('Create a Separate Library?') if create else _('Open This Library?')
+        action = _('Create') if create else _('Open')
+        body = (_('The new library starts empty. Use Export and Import to copy titles.')
+                if create else _('Choose only a library you trust. Your libraries will not be merged.'))
+        body += '\n\n' + _('Restart to switch. Close Ticket Booth before syncing this folder. '
+                            'Never edit a synced library on two devices at once.')
+        confirm = Adw.AlertDialog.new(heading, body)
+        confirm.add_response('cancel', C_('alert dialog action', '_Cancel'))
+        confirm.add_response('select', action)
+        confirm.set_close_response('cancel')
+        confirm.choose(self, None, self._confirm_location, (folder, create))
+
+    def _confirm_location(self, dialog, result, selection):
+        if dialog.choose_finish(result) != 'select':
+            return
+        folder, create = selection
+        try:
+            shared.location.select(folder, create=create, current=shared.data_dir)
+            self._show_location()
+        except (OSError, sqlite3.Error, ValueError) as error:
+            logging.warning('Cannot select library: %s', error)
+            self._location_error()
+
+    @Gtk.Template.Callback()
+    def _on_library_reset(self, _row):
+        try:
+            shared.location.reset()
+            self._show_location()
+        except OSError:
+            self._location_error()
+
+    def _location_error(self):
+        self.add_toast(Adw.Toast.new(_('Choose an empty writable folder or an available Ticket Booth library.')))
 
     @Gtk.Template.Callback()
     def _on_add_search_link(self, entry: Adw.EntryRow) -> None:
