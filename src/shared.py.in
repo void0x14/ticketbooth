@@ -9,6 +9,7 @@ from gi.repository import Gdk, Gio, GLib
 from pathlib import Path
 import logging
 from .app_logging.session_file_handler import SessionFileHandler
+from .providers.library_location import LibraryLocation
 import faulthandler
 import os
 import shutil
@@ -42,12 +43,13 @@ def set_offline_mode(offline: bool, *, temporary: bool = False) -> None:
 _root_data = Path(GLib.get_user_data_dir())
 _root_cache = Path(GLib.get_user_cache_dir())
 
-data_dir = _root_data / APP_ID
+location = LibraryLocation(APP_ID)
+data_dir = location.default
 cache_dir = _root_cache / APP_ID
 
 # Migration logic for legacy data (Transitioning from ~/.local/share/ to subdirectory)
 legacy_items = ['data.db', 'poster', 'background', 'series', 'logs']
-if not data_dir.exists():
+if not data_dir.exists() and not location.selection.exists():
     try:
         # Check if legacy data exists in root data dir
         legacy_found = any((_root_data / item).exists() for item in legacy_items)
@@ -65,11 +67,15 @@ if not data_dir.exists():
 # Ensure cache directory exists
 cache_dir.mkdir(parents=True, exist_ok=True)
 
-poster_dir = data_dir / 'poster'
-background_dir = data_dir / 'background'
-series_dir = data_dir / 'series'
 
-db = data_dir / 'data.db'
+def use_library(directory: Path) -> None:
+    """Set all library paths together, before creating the first window."""
+    global data_dir, db, poster_dir, background_dir, series_dir
+    data_dir = directory
+    db = directory / 'data.db'
+    poster_dir = directory / 'poster'
+    background_dir = directory / 'background'
+    series_dir = directory / 'series'
 
 # =============================================================================
 # ⚙️ LOGGING & CRASH HANDLING
@@ -81,7 +87,8 @@ log_files = None
 def setup_logging() -> None:
     """Don't rotate the active log when a second launch forwards a command."""
     global _crash_log
-    log_dir = data_dir / 'logs'
+    log_dir = (location.default if not location.selection.exists()
+               else Path(GLib.get_user_state_dir()) / APP_ID) / 'logs'
     log_dir.mkdir(parents=True, exist_ok=True)
     _crash_log = (log_dir / 'crash.log').open('w')
     faulthandler.enable(file=_crash_log)
