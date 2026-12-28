@@ -949,14 +949,26 @@ msgid "Unwatched"
 msgstr "İzlendi"
 
 #: src/ui/views/db_update_view.blp:29
-#, fuzzy
 msgid "Updating your watchlist"
-msgstr "Zaten izleme listenizde"
+msgstr "İzleme listeniz güncelleniyor"
 
 #: src/ui/views/db_update_view.blp:30
 msgid ""
 "After updating Ticket Booth we need to update the local database entries"
-msgstr ""
+msgstr "Yeni sürüm için kitaplığınızdaki kayıtlar güncelleniyor."
+
+#: src/views/db_update_view.py
+msgid "Could Not Update Watchlist"
+msgstr "İzleme listesi güncellenemedi"
+
+#: src/views/db_update_view.py
+msgid "Continue offline. You can retry the update the next time you open Ticket Booth."
+msgstr "Çevrim dışı devam edin. Ticket Booth’u yeniden açtığınızda güncellemeyi tekrar deneyebilirsiniz."
+
+#: src/views/db_update_view.py
+#, python-format
+msgid "Updated: %(updated)d · Kept locally (not found on TMDB): %(missing)d"
+msgstr "Güncellenen: %(updated)d · TMDB’de bulunamadığı için kitaplıkta korunan: %(missing)d"
 
 #: src/ui/views/first_run_view.blp:56
 msgid "Try Again"
@@ -972,22 +984,21 @@ msgstr "Sonraki çalıştırmada tekrar dene"
 
 #: src/ui/views/db_update_view.blp:66
 msgid "Activate Notifications?"
-msgstr ""
+msgstr "Bildirimler açılsın mı?"
 
 #: src/ui/views/db_update_view.blp:67
 msgid ""
 "Would you like to activate notifications for all series that are still in "
 "production and for all movies that have not yet released?"
-msgstr ""
+msgstr "Yapımı süren diziler ve henüz gösterime girmemiş filmler için bildirimleri açmak ister misiniz?"
 
 #: src/ui/views/db_update_view.blp:76
-#, fuzzy
 msgid "Activate"
-msgstr "Etkin sekme"
+msgstr "Aç"
 
 #: src/ui/views/db_update_view.blp:85
 msgid "Deactivate"
-msgstr ""
+msgstr "Kapat"
 
 #: src/ui/views/main_view.blp:69
 msgid "Add a title to your library"

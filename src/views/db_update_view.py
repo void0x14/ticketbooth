@@ -4,15 +4,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import logging
-from gettext import gettext as _
+from locale import gettext as _
 
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from .. import shared  # type: ignore
 from ..models.movie_model import MovieModel
-from ..models.series_model import SeriesModel
 from ..providers.local_provider import LocalProvider as local
-from ..providers.tmdb_provider import TMDBProvider as tmdb
+
 
 @Gtk.Template(resource_path=shared.PREFIX + '/ui/views/db_update_view.ui')
 class DbUpdateView(Adw.Bin):
@@ -47,6 +46,7 @@ class DbUpdateView(Adw.Bin):
 
     def __init__(self):
         super().__init__()
+        self._notification_prompt = self._notification_question.get_description()
         self._cancellable = Gio.Cancellable()
         self.connect('unmap', self._cancel_update)
 
@@ -55,7 +55,7 @@ class DbUpdateView(Adw.Bin):
         # Local schema changes are needed even if online metadata is skipped.
         local.update_movies_table()
         local.update_series_table()
-        if shared.schema.get_boolean('offline-mode'):
+        if shared.network_settings.get_boolean('offline-mode'):
             # The parent connects the exit signal after making this view visible.
             GLib.idle_add(self.emit, 'exit')
             return
@@ -71,33 +71,30 @@ class DbUpdateView(Adw.Bin):
     @Gtk.Template.Callback('_on_offline_btn_clicked')
     def _on_offline_btn_clicked(self, widget) -> None:
         self._cancel_update(widget)
-        shared.schema.set_boolean('offline-mode', True)
+        shared.set_offline_mode(True, temporary=True)
         shared.schema.set_boolean('db-needs-update', self._retry_check_btn.get_active())
         self.emit('exit')
 
-    def _fetch_data_from_tmdb(self, token: Gio.Cancellable) -> None:
+    def _fetch_data_from_tmdb(self, token: Gio.Cancellable) -> tuple[int, int] | None:
         """Only metadata and database work belongs on the worker thread."""
-        movies = [item for item in local.get_all_movies() if item.source is not None]
-        series = [item for item in local.get_all_series() if item.source is not None]
-        total = len(movies) + len(series)
-        for index, movie in enumerate(movies, 1):
+        titles = [item for item in local.get_all_movies() if item.source is not None]
+        titles.extend(item for item in local.get_all_series() if item.source is not None)
+        missing = 0
+        for index, item in enumerate(titles, 1):
             if token.is_cancelled():
                 return
-            updated = MovieModel(tmdb.get_title(movie.source))
+            updated = local.fetch_refresh(item.source)
             if token.is_cancelled():
                 return
-            local.update_movie(movie, updated)
-            local.set_soon_release_status(movie.id, updated.soon_release, movie=True)
-            GLib.idle_add(self._show_progress, token, index / total)
-
-        for index, show in enumerate(series, len(movies) + 1):
-            if token.is_cancelled():
-                return
-            updated = SeriesModel(tmdb.get_title(show.source))
-            if token.is_cancelled():
-                return
-            local.update_series(show, updated)
-            GLib.idle_add(self._show_progress, token, index / total)
+            if updated is None:
+                missing += 1
+            elif isinstance(item, MovieModel):
+                local.update_movie(item, updated)
+                local.set_soon_release_status(item.id, updated.soon_release, movie=True)
+            else:
+                local.update_series(item, updated)
+            GLib.idle_add(self._show_progress, token, index / len(titles))
+        return len(titles) - missing, missing
 
     def _show_progress(self, token, fraction) -> None:
         if token is self._cancellable and not token.is_cancelled():
@@ -113,6 +110,14 @@ class DbUpdateView(Adw.Bin):
                 _('Continue offline. You can retry the update the next time you open Ticket Booth.'))
             return
         self._progress_bar.set_fraction(1)
+        updated, missing = task.result()
+        description = self._notification_prompt
+        if missing:
+            summary = _('Updated: %(updated)d · Kept locally (not found on TMDB): %(missing)d') % {
+                'updated': updated, 'missing': missing,
+            }
+            description = f'{summary}\n\n{description}'
+        self._notification_question.set_description(description)
         self._carousel.scroll_to(self._notification_question, True)
 
     @Gtk.Template.Callback('_on_deactivate_btn_clicked')

@@ -17,6 +17,7 @@ from .. import shared  # type: ignore
 from . import library_schema
 from .library_archive import export_library, import_library, next_manual_id
 from .title_source import TitleSource
+from .tmdb_client import TMDBNotFoundError
 from ..models.episode_model import EpisodeModel
 from ..models.language_model import LanguageModel
 from ..models.movie_model import MovieModel
@@ -135,6 +136,7 @@ class LocalProvider:
 
         with sqlite3.connect(shared.db) as connection:
 
+            connection.execute("BEGIN IMMEDIATE")
             sql = """pragma table_info(series)"""
             result = connection.cursor().execute(sql).fetchall()
 
@@ -143,75 +145,69 @@ class LocalProvider:
                             ADD notes TEXT
                             DEFAULT '';"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "last_air_date" for item in result):
                 sql = """ALTER TABLE series
                             ADD last_air_date TEXT
                             DEFAULT '';"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
-            if not any(item[1] == "color" for item in result):
+            add_color = not any(item[1] == "color" for item in result)
+            if add_color:
                 sql = """ALTER TABLE series
                             ADD color BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "new_release" for item in result):
                 sql = """ALTER TABLE series
                             ADD new_release BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "recent_change" for item in result):
                 sql = """ALTER TABLE series
                             ADD recent_change BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "next_air_date" for item in result):
                 sql = """ALTER TABLE series
                             ADD next_air_date TEXT
                             DEFAULT '';"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "soon_release" for item in result):
                 sql = """ALTER TABLE series
                             ADD soon_release BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
-            if not any(item[1] == "activate_notification" for item in result):
+            add_notifications = not any(item[1] == "activate_notification" for item in result)
+            if add_notifications:
                 sql = """ALTER TABLE series
                             ADD activate_notification BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "last_episode_number" for item in result):
                 sql = """ALTER TABLE series
                             ADD last_episode_number TEXT
                             DEFAULT ('');"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
-            connection.cursor().close()
+            # An interrupted online refresh may repeat this migration. Never
+            # recompute user choices or load every episode on a retry.
+            if not (add_color or add_notifications or shared.DEBUG):
+                return
+
             sql = """SELECT * FROM series;"""
             connection.row_factory = sqlite3.Row
             result = connection.cursor().execute(sql)
-            connection.cursor().close()
 
             for entry in result:
                 backdrop = entry["backdrop_path"]
                 poster = entry["poster_path"]
-                new_watched = (all(episode.watched for season in LocalProvider.get_all_seasons(
-                    entry["id"]) for episode in season.episodes))
 
                 if shared.DEBUG:  # if we are in debug build we add Devel to the path, this way we can copy release databases to the debug build to test.
                     backdrop = backdrop.replace(".Devel", '')
@@ -223,28 +219,26 @@ class LocalProvider:
                             ".Devel" + backdrop[index:]
                         poster = poster[:index] + ".Devel" + poster[index:]
 
-                    color = LocalProvider.compute_badge_color(Path(poster[7:]))
-                else:
-                    color = False
+                color = entry["color"]
+                if add_color:
+                    color = index > 0 and LocalProvider.compute_badge_color(Path(poster[7:]))
+                activate_notification = entry["in_production"] if add_notifications else entry["activate_notification"]
 
-                activate_notification = entry["in_production"]
-
-                sql = """UPDATE series SET activate_notification = ?, backdrop_path = ?, poster_path = ?, color = ?, watched = ? WHERE id = ?;"""
-                result = connection.cursor().execute(sql, (
+                sql = """UPDATE series SET activate_notification = ?, backdrop_path = ?, poster_path = ?, color = ? WHERE id = ?;"""
+                connection.execute(sql, (
                     activate_notification,
                     backdrop,
                     poster,
                     color,
-                    new_watched,
                     entry["id"],
                 ))
-                connection.commit()
 
     @staticmethod
     def update_movies_table() -> None:
 
         with sqlite3.connect(shared.db) as connection:
 
+            connection.execute("BEGIN IMMEDIATE")
             sql = """pragma table_info(movies)"""
             result = connection.cursor().execute(sql).fetchall()
 
@@ -253,47 +247,45 @@ class LocalProvider:
                             ADD notes TEXT
                             DEFAULT '';"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
-            if not any(item[1] == "color" for item in result):
+            add_color = not any(item[1] == "color" for item in result)
+            if add_color:
                 sql = """ALTER TABLE movies
                             ADD color BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "recent_change" for item in result):
                 sql = """ALTER TABLE movies
                             ADD recent_change BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
-            if not any(item[1] == "activate_notification" for item in result):
+            add_notifications = not any(item[1] == "activate_notification" for item in result)
+            if add_notifications:
                 sql = """ALTER TABLE movies
                             ADD activate_notification BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "new_release" for item in result):
                 sql = """ALTER TABLE movies
                             ADD new_release BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
 
             if not any(item[1] == "soon_release" for item in result):
                 sql = """ALTER TABLE movies
                             ADD soon_release BOOLEAN
                             DEFAULT (0);"""
                 connection.cursor().execute(sql)
-                connection.commit()
+
+            if not (add_color or add_notifications or shared.DEBUG):
+                return
 
             sql = """SELECT * FROM movies;"""
             connection.row_factory = sqlite3.Row
             result = connection.cursor().execute(sql)
-            connection.cursor().close()
             for entry in result:
                 backdrop = entry["backdrop_path"]
                 poster = entry["poster_path"]
@@ -306,24 +298,24 @@ class LocalProvider:
                         backdrop = backdrop[:index] + \
                             ".Devel" + backdrop[index:]
                         poster = poster[:index] + ".Devel" + poster[index:]
-                    color = LocalProvider.compute_badge_color(Path(poster[7:]))
-                else:
-                    color = False
-
-                if entry["release_date"]:
+                color = entry["color"]
+                if add_color:
+                    color = index > 0 and LocalProvider.compute_badge_color(Path(poster[7:]))
+                if not add_notifications:
+                    activate_notification = entry["activate_notification"]
+                elif entry["release_date"]:
                     activate_notification = datetime.strptime(
                         entry["release_date"], '%Y-%m-%d') > datetime.now()
                 else:
                     activate_notification = False
 
                 sql = """UPDATE movies SET activate_notification = ?, backdrop_path = ?, poster_path = ?, color = ? WHERE id = ?;"""
-                result = connection.cursor().execute(sql, (
+                connection.execute(sql, (
                     activate_notification,
                     backdrop,
                     poster,
                     color,
                     entry["id"],))
-                connection.commit()
 
     @staticmethod
     def compute_badge_color(poster_path: Path) -> bool:
@@ -633,6 +625,16 @@ class LocalProvider:
         lookup = LocalProvider.get_movie_by_id if source.kind == 'movie' else LocalProvider.get_series_by_id
         title = lookup(source.library_id)
         return title if title is not None and title.source == source else None
+
+    @staticmethod
+    def fetch_refresh(source: TitleSource) -> MovieModel | SeriesModel | None:
+        """Skip unavailable titles in batches, never network or authentication failures."""
+        try:
+            data = tmdb.get_title(source)
+            return MovieModel(data) if source.kind == 'movie' else SeriesModel(data)
+        except TMDBNotFoundError:
+            # A missing season must not replace the saved show with partial data.
+            return None
 
     @staticmethod
     def add_content(source: TitleSource) -> int | None:

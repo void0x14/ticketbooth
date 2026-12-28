@@ -17,7 +17,6 @@ from ..models.movie_model import MovieModel
 from ..models.series_model import SeriesModel
 from ..pages.details_page import DetailsView
 from ..providers.local_provider import LocalProvider as local
-from ..providers.tmdb_provider import TMDBProvider as tmdb
 from ..views.content_grid_view import ContentGridView
 from ..widgets.theme_switcher import ThemeSwitcher
 
@@ -90,8 +89,8 @@ class MainView(Adw.Bin):
 
         shared.schema.bind('win-tab', self._tab_stack,
                            'visible-child-name', Gio.SettingsBindFlags.DEFAULT)
-        shared.schema.bind('offline-mode', self._banner,
-                           'revealed', Gio.SettingsBindFlags.GET)
+        shared.network_settings.bind('offline-mode', self._banner,
+                                     'revealed', Gio.SettingsBindFlags.GET)
         shared.schema.bind('search-enabled', self._search_bar,
                            'search-mode-enabled', Gio.SettingsBindFlags.DEFAULT)
         shared.schema.bind('search-enabled', self._show_search_btn,
@@ -202,7 +201,7 @@ class MainView(Adw.Bin):
         """
 
         if (not shared.schema.get_boolean('first-run')
-                and not shared.schema.get_boolean('offline-mode')):
+                and not shared.network_settings.get_boolean('offline-mode')):
             self._check_update_content()
 
     def _check_update_content(self) -> None:
@@ -235,7 +234,7 @@ class MainView(Adw.Bin):
     @staticmethod
     def _online_job(worker):
         def run(activity):
-            if shared.schema.get_boolean('offline-mode'):
+            if shared.network_settings.get_boolean('offline-mode'):
                 return False
             try:
                 worker(activity)
@@ -260,15 +259,17 @@ class MainView(Adw.Bin):
         if movies:
             for movie in movies:    # type: ignore
                 if movie.source is not None:
-                    new_movie = MovieModel(tmdb.get_title(movie.source))
-                    local.update_movie(old=movie, new=new_movie)
+                    new_movie = local.fetch_refresh(movie.source)
+                    if new_movie is not None:
+                        local.update_movie(old=movie, new=new_movie)
 
         series = local.get_all_series()
         if series:
             for serie in series:    # type: ignore
                 if serie.source is not None:
-                    new_serie = SeriesModel(tmdb.get_title(serie.source))
-                    local.update_series(old=serie, new=new_serie)
+                    new_serie = local.fetch_refresh(serie.source)
+                    if new_serie is not None:
+                        local.update_series(old=serie, new=new_serie)
 
     def _on_update_done(self,
                         source: GObject.Object,
@@ -305,7 +306,9 @@ class MainView(Adw.Bin):
         for serie in series:
             if serie.source is None:
                 continue
-            new_serie = SeriesModel(tmdb.get_title(serie.source))
+            new_serie = local.fetch_refresh(serie.source)
+            if new_serie is None:
+                continue
 
             # =============================================================================
             # FIX: serie.last_air_date can be None
@@ -392,7 +395,9 @@ class MainView(Adw.Bin):
         for movie in movies:
             if movie.source is None:
                 continue
-            new_movie = MovieModel(tmdb.get_title(movie.source))
+            new_movie = local.fetch_refresh(movie.source)
+            if new_movie is None:
+                continue
             release_date = datetime.strptime(
                 new_movie.release_date, '%Y-%m-%d')
 

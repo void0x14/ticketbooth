@@ -21,6 +21,18 @@ APP_NAME = '@app_name@'
 
 schema = Gio.Settings.new(APP_ID)
 
+# Keep session-only offline mode out of the user's saved preferences. Using
+# a separate delayed handle leaves all other settings (including retry) live.
+network_settings = Gio.Settings.new(APP_ID)
+network_settings.delay()
+
+
+def set_offline_mode(offline: bool, *, temporary: bool = False) -> None:
+    network_settings.set_boolean('offline-mode', offline)
+    if not temporary:
+        network_settings.apply()
+
+
 # =============================================================================
 # 📁 DIRECTORY ARCHITECTURE (NAMESPACING)
 # =============================================================================
