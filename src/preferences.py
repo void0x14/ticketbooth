@@ -58,15 +58,15 @@ class PreferencesDialog(Adw.PreferencesDialog):
         for row in (self._language_comborow, self._update_freq_comborow):
             shared.schema.bind('onboard-complete', row, 'sensitive', Gio.SettingsBindFlags.GET)
 
-        shared.schema.bind('offline-mode', self._offline_switch,
-                           'active', Gio.SettingsBindFlags.DEFAULT)
+        shared.network_settings.bind('offline-mode', self._offline_switch,
+                                     'active', Gio.SettingsBindFlags.GET)
         shared.schema.bind('use-own-tmdb-key', self._use_own_key_switch,
                            'active', Gio.SettingsBindFlags.DEFAULT)
         shared.schema.bind('exit-remove-cache', self._exit_cache_switch,
                            'active', Gio.SettingsBindFlags.DEFAULT)
 
-        self._offline_switch.connect('notify::active', lambda pspec, user_data: logging.debug(
-            f'Toggled offline mode: {self._offline_switch.get_active()}'))
+        self._offline_switch.connect('notify::active',
+                                     lambda row, _: shared.set_offline_mode(row.get_active()))
         self._exit_cache_switch.connect('notify::active', lambda pspec, user_data: logging.debug(
             f'Toggled clear cache on exit: {self._exit_cache_switch.get_active()}'))
         for template in shared.schema.get_strv('search-links'):
@@ -230,9 +230,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
             local.update_movies_table()
             local.update_series_table()
             shared.schema.set_boolean('first-run', False)
-            shared.schema.set_boolean('offline-mode', False)
+            shared.set_offline_mode(False)
             shared.schema.set_boolean('onboard-complete', True)
-            shared.schema.set_boolean('db-needs-update', False)
             self._setup_languages()
         finally:
             self._download = None

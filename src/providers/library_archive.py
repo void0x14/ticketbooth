@@ -351,7 +351,7 @@ def import_library(directory: Path, source: Path, prefix: str) -> None:
             for statement in (library_schema.LANGUAGES, library_schema.MOVIES, library_schema.SERIES,
                               library_schema.SEASONS, library_schema.EPISODES):
                 db.execute(statement)
-            library_schema.prepare_manual_ids(db)
+            library_schema.prepare_library(db)
             _check_destination_identities(db, identities, groups)
             columns = {t: [c[1] for c in db.execute(f'PRAGMA table_info({t})')] for t in _TABLES}
             seen = {t: set() for t in _TABLES}

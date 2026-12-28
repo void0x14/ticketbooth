@@ -64,26 +64,26 @@ template $DbUpdateView: Adw.Bin {
       Adw.StatusPage _notification_question {
         margin-top: 64;
         margin-end: 20;
-        title: _("Activate Notifications?");
-        description: _("Would you like to activate notifications for all series that are still in production and for all movies that have not yet released?");
+        title: _("Release Notifications");
+        description: _("Keep your current notification settings or turn off release notifications for your entire library.");
         icon-name: "bell-outline-symbolic";
         vexpand: true;
         hexpand: true;
         Box {
           orientation: horizontal;
           halign: center;
-          Button _activate_btn {
+          Button _keep_btn {
             margin-end: 8;
-            label: _("Activate");
+            label: _("Keep Settings");
             use-underline: true;
             halign: center;
-            clicked => $_on_activate_btn_clicked();
+            clicked => $_on_keep_btn_clicked();
             styles ["suggested-action", "pill"]
           }
 
           Button _deactivate_btn {
             margin-end: 8;
-            label: _("Deactivate");
+            label: _("Turn Off All");
             use-underline: true;
             halign: center;
             clicked => $_on_deactivate_btn_clicked();
