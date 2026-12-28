@@ -40,8 +40,8 @@ Temporary staging requires extra disk space.
 Use a direct [Nextcloud WebDAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
 endpoint. Redirects and generic WebDAV servers are not supported. The client
 requires Nextcloud's `nextcloud-checksum-update` DAV capability and matching
-strong `ETag` and `OC-ETag` headers on existing files. It rechecks the version
-and sends a [conditional PUT](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1)
+strong `ETag` and `OC-ETag` headers on existing files. It rechecks the folder
+and version before sending a [conditional PUT](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1)
 (`If-Match` for updates, `If-None-Match: *` for creation). Do not use a proxy
 that strips these conditions. A server write and a local transaction cannot
 be one atomic operation: if a connection breaks, the server may already

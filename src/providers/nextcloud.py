@@ -53,9 +53,9 @@ class WebDAV:
         return self._request('GET', path)
 
     def confirm(self, etag, upload):
-        # Check again immediately before publishing: some WebDAV servers
-        # honor preconditions on HEAD but ignore them on PUT. Keep the PUT
-        # conditional too, so Nextcloud can reject concurrent writes.
+        # Revalidate the folder before interpreting a missing file or sending
+        # an archive. The endpoint may have changed since the preview.
+        self._request('OPTIONS')
         if self._request('HEAD', etag=etag) != etag:
             raise RemoteChanged()
         if upload is not None:
@@ -82,8 +82,10 @@ class WebDAV:
             else:
                 connection.request(method, self.path, headers=headers)
             with connection.getresponse() as reply:
-                if method != 'PUT' and reply.status == 404:
+                if method in ('GET', 'HEAD') and reply.status == 404:
                     return None
+                if method == 'OPTIONS' and reply.status == 404:
+                    raise UnsupportedServer()
                 if reply.status in (409, 412, 423):
                     raise RemoteChanged()
                 if reply.status not in ((200, 201, 204) if method == 'PUT' else (200,)):
