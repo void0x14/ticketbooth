@@ -12,7 +12,7 @@ from gi.repository import GLib, GObject
 import src.providers.local_provider as local
 
 from .. import shared  # type: ignore
-from ..providers import images
+from ..providers import images, series_progress
 from ..providers.title_source import TitleSource, from_library
 from ..models.language_model import LanguageModel
 from ..models.season_model import SeasonModel
@@ -46,7 +46,7 @@ class SeriesModel(GObject.GObject):
         status (str): series status
         tagline (str): series tagline
         title (str): series title
-        watched (bool): whether the series has been watched completely or not
+        watched (bool): whether the released episodes are all watched
         activate_notification (bool): whether the series should be checked for new releases
         notes (str): user notes
 
@@ -100,6 +100,21 @@ class SeriesModel(GObject.GObject):
     title = GObject.Property(type=str, default='')
     watched = GObject.Property(type=bool, default=False)
     notes = GObject.Property(type=str, default='')
+
+    @property
+    def is_open(self) -> bool:
+        return series_progress.series_is_open(self.in_production, self.status, self.next_air_date, self.manual)
+
+    @property
+    def completed(self) -> bool:
+        return self.watched and not self.is_open
+
+    def released_episodes(self, season: SeasonModel) -> list:
+        latest = series_progress.last_aired(self.last_episode_number)
+        return [episode for episode in season.episodes
+                if series_progress.episode_is_available(
+                    self.manual, latest, self.last_air_date, self.next_air_date,
+                    self.status, self.release_date, season.number, episode.number)]
 
     @property
     def seasons(self):

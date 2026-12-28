@@ -1441,6 +1441,14 @@ msgstr "Bu sezon kaydedilmemiş üst veriler içerir."
 #~ msgid "series"
 #~ msgstr "Diziler"
 
+#: src/widgets/poster_button.py src/pages/details_page.py
+msgid "Up to Date"
+msgstr "Güncel"
+
+#: src/widgets/episode_row.py src/pages/details_page.py
+msgid "Not Yet Aired"
+msgstr "Henüz Yayımlanmadı"
+
 #: src/ui/preferences.blp
 msgid "Library Folder"
 msgstr "Kitaplık Klasörü"

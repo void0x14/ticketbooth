@@ -14,7 +14,7 @@ from PIL import Image, ImageStat
 from datetime import datetime, timedelta
 
 from .. import shared  # type: ignore
-from . import library_schema
+from . import library_schema, series_progress
 from .library_archive import export_library, import_library, next_manual_id
 from .title_source import TitleSource
 from .tmdb_client import TMDBNotFoundError
@@ -66,7 +66,7 @@ class LocalProvider:
         get_season_episodes(show: str, season_number: int): Retrieves the episodes for a season of a show
         get_series_by_id(id: str): Retrieves the series with the provided id.
         get_all_series(): Retrieves all tv series from the db.
-        mark_watched_series(id: str, watched: bool): Sets the watched flag on all episodes in the series and the series
+        mark_watched_season(id: str, season: int, watched: bool): Updates the season's released episodes
             itself.
         delete_series(id: str): Deletes the tv series with the provided id, removing associated files too.
         get_all_languages(): Retrieves all languages from the db.
@@ -368,6 +368,15 @@ class LocalProvider:
         """Upgrade existing libraries on desktop startup, never during export."""
         with sqlite3.connect(shared.db) as connection:
             library_schema.prepare_library(connection)
+            version, = connection.execute('PRAGMA user_version').fetchone()
+            if version >= series_progress.DB_VERSION:
+                return
+            if not connection.in_transaction:
+                connection.execute('BEGIN IMMEDIATE')
+            version, = connection.execute('PRAGMA user_version').fetchone()
+            if version < series_progress.DB_VERSION:
+                series_progress.normalize_progress(connection)
+                connection.execute(f'PRAGMA user_version = {series_progress.DB_VERSION}')
 
     @staticmethod
     def manual_series_identity(series_id: str):
@@ -517,7 +526,6 @@ class LocalProvider:
                             episode.watched = bool(watched[previous])
                     if len(retained) != len(origins):
                         raise ValueError('Invalid episode replacement')
-                    serie.watched = bool(episodes) and all(ep.watched for ep in episodes)
                 removed = connection.execute('DELETE FROM series WHERE id = ?', (replace_id,))
                 if not removed.rowcount:
                     raise LookupError('Series was removed during refresh')
@@ -612,6 +620,7 @@ class LocalProvider:
                     if episode.id in retained:
                         library_schema.restore_episode_uid(connection, episode.id, uid,
                                                            retained[episode.id])
+            series_progress.refresh_progress(connection, serie.id)
 
         logging.debug('Saved series %s', serie.id)
         return result.lastrowid
@@ -1048,30 +1057,17 @@ class LocalProvider:
                 return []
 
     @staticmethod
-    def mark_watched_series(id: str, watched: bool) -> int | None:
-        """
-        Sets the watched flag on the specified series.
-
-        Args:
-            id (str): tv series id to change
-            watched (bool): status to set the flag to
-
-        Returns:
-            int or None containing the id of the last modified row
-        """
-
-        # if all episodes are watched remove soon/new_release flags
-        if watched:
-            LocalProvider.set_new_release_status(id, False)
-            LocalProvider.set_soon_release_status(id, False)
-
+    def mark_watched_season(id: str, season: int, watched: bool) -> None:
+        """Change just the released episodes and update progress in one transaction."""
         with sqlite3.connect(shared.db) as connection:
-            sql = 'UPDATE series SET watched = ? WHERE id = ?;'
-            result = connection.cursor().execute(sql, (watched, id,))
-            connection.commit()
-            logging.debug(
-                f'[db] Mark tv serie {id} watched {watched}: {result.lastrowid}')
-        return result.lastrowid
+            connection.execute('BEGIN IMMEDIATE')
+            meta = series_progress.metadata_for(connection, id)
+            if meta is None:
+                return
+            episodes = series_progress.aired_episodes(meta, series_progress.episodes_for(connection, id))
+            connection.executemany('UPDATE episodes SET watched = ? WHERE id = ?',
+                                   ((watched, row[0]) for row in episodes if row[1] == season))
+            series_progress.refresh_progress(connection, id, mark_notification_read=watched)
 
     @staticmethod
     def delete_series(id: str) -> int | None:
@@ -1296,36 +1292,30 @@ class LocalProvider:
         new.add_date = old.add_date
         new.new_release = old.new_release
         new.recent_change = old.recent_change
-        new.watched = old.watched
         new.notes = old.notes
 
         for season in new.seasons:
             for episode in season.episodes:
                 episode.watched = episode.id in watched
-                if not episode.watched:
-                    new.watched = False
 
         return LocalProvider._save_series(new, replace_id=old.id)
 
     @staticmethod
-    def mark_watched_episode(id: str, watched: bool) -> int | None:
-        """
-        Sets the watched flag on the specified episode.
-
-        Args:
-            id (str): episode id to change
-            watched (bool): status to set the flag to
-
-        Returns:
-            int or None containing the id of the last modified row
-        """
+    def mark_watched_episode(id: str, watched: bool) -> bool:
+        """Toggle a released episode and update series progress atomically."""
         with sqlite3.connect(shared.db, check_same_thread=False) as connection:
-            sql = """UPDATE episodes SET watched = ? WHERE id = ?"""
-            result = connection.cursor().execute(sql, (watched, id,))
-            connection.commit()
-            logging.debug(
-                f'[db] Mark episode {id} watched {watched}: {result.lastrowid}')
-        return result.lastrowid
+            connection.execute('BEGIN IMMEDIATE')
+            row = connection.execute('SELECT show_id, season_number, number FROM episodes WHERE id = ?',
+                                     (id,)).fetchone()
+            if row is None:
+                return False
+            show, season, episode = row
+            meta = series_progress.metadata_for(connection, str(show))
+            if meta is None or not series_progress.aired_episodes(meta, [(id, season, episode, watched)]):
+                return False
+            connection.execute('UPDATE episodes SET watched = ? WHERE id = ?', (watched, id))
+            series_progress.refresh_progress(connection, str(show), mark_notification_read=watched)
+            return True
 
     @staticmethod
     def get_episode_by_id(id: str) -> EpisodeModel | None:
