@@ -15,6 +15,7 @@ src/dialogs/edit_season_dialog.py
 src/dialogs/trakt_dialog.py
 src/providers/trakt_client.py
 src/providers/trakt_sync.py
+src/dialogs/nextcloud_dialog.py
 
 src/pages/details_page.py
 src/pages/edit_episode_page.py

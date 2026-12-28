@@ -105,7 +105,9 @@ class TicketboothApplication(Adw.Application):
         self.create_action('quit', lambda *_: self.quit(), ['<primary>q'])
         self._library = ExitStack()
         try:
-            shared.use_library(self._library.enter_context(shared.location.active(writable=True)))
+            folder, identity = self._library.enter_context(
+                shared.location.active_selection(writable=True))
+            shared.use_library(folder, identity)
         except (OSError, ValueError, sqlite3.Error) as error:
             logging.error('Cannot open the selected library: %s', error)
             self._library = None
@@ -117,6 +119,10 @@ class TicketboothApplication(Adw.Application):
         self.create_action('import', self.do_import)
         self.create_action('import-seriesguide', self.do_import)
         self.create_action('import-griffith', self.do_import)
+        self.create_action('nextcloud', self.do_nextcloud)
+        shared.network_settings.bind(
+            'offline-mode', self.lookup_action('nextcloud'), 'enabled',
+            Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
 
         for i in self._custom_widgets:
             GObject.type_ensure(i)
@@ -211,6 +217,13 @@ class TicketboothApplication(Adw.Application):
         if shortcuts:
             self.set_accels_for_action(f'app.{name}', shortcuts)
         logging.debug(f'Created action app.{name} ({shortcuts})')
+
+    def do_nextcloud(self, action, parameter):
+        from .dialogs.nextcloud_dialog import NextcloudDialog
+
+        window = self.props.active_window
+        if isinstance(window, TicketboothWindow) and window.can_show_preferences():
+            NextcloudDialog(window).present(window)
 
     def do_export(self, widget: Gtk.Widget, user_data: object | None):
         """

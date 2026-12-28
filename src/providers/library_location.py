@@ -4,6 +4,7 @@
 import fcntl
 import json
 import os
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -14,6 +15,7 @@ from . import library_schema
 
 _ART = ('poster', 'background', 'series')
 _FILES = {'data.db', 'data.db-journal', 'data.db-shm', 'data.db-wal', *_ART}
+_LEGACY_NEXTCLOUD = re.compile(r'[0-9a-f]{64}\.zip')
 _ART_COLUMNS = (
     ('movies', 'poster_path', 'poster'),
     ('movies', 'backdrop_path', 'background'),
@@ -89,19 +91,37 @@ class LibraryLocation:
 
     @contextmanager
     def active(self, *, writable: bool):
+        with self.active_selection(writable=writable) as (folder, _identity):
+            yield folder
+
+    @contextmanager
+    def active_selection(self, *, writable: bool):
         folder, identity = self.selected()
         if identity is None:
-            yield self.default
+            yield self.default, None
             return
-        with self._open(folder, writable=writable, expected=identity):
-            yield folder
+        with self._open(folder, writable=writable, expected=identity) as active_identity:
+            yield folder, active_identity
+
+    @staticmethod
+    def _known_entry(path: Path) -> bool:
+        if path.is_symlink():
+            return False
+        if path.name in _FILES:
+            return True
+        # Older Nextcloud builds kept their baseline beside the library.
+        # Accept only their exact file layout; the next sync copies it out.
+        return (path.name == 'nextcloud' and path.is_dir()
+                and all(not item.is_symlink() and item.is_file()
+                        and _LEGACY_NEXTCLOUD.fullmatch(item.name)
+                        for item in path.iterdir()))
 
     @contextmanager
     def _open(self, folder: Path, *, writable: bool, expected: str | None = None):
         """Never substitute a new database for an unavailable or replaced one."""
         database = folder / 'data.db'
         if (folder.resolve(strict=True) != folder or not database.is_file()
-                or any(p.is_symlink() or p.name not in _FILES for p in folder.iterdir())
+                or any(not self._known_entry(p) for p in folder.iterdir())
                 or any(not (folder / name).is_dir() for name in _ART)):
             raise ValueError('Incomplete library or conflicting files')
         mode = 'rw' if writable else 'ro'

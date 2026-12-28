@@ -13,6 +13,7 @@ sources = [
   'add_tmdb_dialog.py',
   'edit_season_dialog.py',
   'trakt_dialog.py',
+  'nextcloud_dialog.py',
 ]
 
 install_data(sources, install_dir: dialogsdir)

@@ -45,6 +45,7 @@ _root_cache = Path(GLib.get_user_cache_dir())
 
 location = LibraryLocation(APP_ID)
 data_dir = location.default
+library_identity = None
 cache_dir = _root_cache / APP_ID
 
 # Migration logic for legacy data (Transitioning from ~/.local/share/ to subdirectory)
@@ -68,10 +69,11 @@ if not data_dir.exists() and not location.selection.exists():
 cache_dir.mkdir(parents=True, exist_ok=True)
 
 
-def use_library(directory: Path) -> None:
-    """Set all library paths together, before creating the first window."""
-    global data_dir, db, poster_dir, background_dir, series_dir
+def use_library(directory: Path, identity: str | None) -> None:
+    """Set all library paths and the leased identity before the first window."""
+    global data_dir, db, poster_dir, background_dir, series_dir, library_identity
     data_dir = directory
+    library_identity = identity
     db = directory / 'data.db'
     poster_dir = directory / 'poster'
     background_dir = directory / 'background'
