@@ -13,6 +13,7 @@ from . import shared  # type: ignore
 from .background_queue import BackgroundQueue
 from .dialogs.add_manual_dialog import AddManualDialog
 from .dialogs.add_tmdb_dialog import AddTMDBDialog
+from .dialogs.watchlist_dialog import WatchlistDialog
 from .views.first_run_view import FirstRunView
 from .views.db_update_view import DbUpdateView
 from .views.main_view import MainView
@@ -69,6 +70,9 @@ class TicketboothWindow(Adw.ApplicationWindow):
         dialog = AddTMDBDialog()
         logging.info('Add from TMDB dialog open')
         dialog.present(source)
+
+    def _sync_tmdb(self, new_state, source):
+        WatchlistDialog(source).present(source)
 
     def _add_manual(self, new_state: None, source: Gtk.Widget) -> None:
         """
@@ -189,6 +193,7 @@ class TicketboothWindow(Adw.ApplicationWindow):
         ('hide-watched', None, None, 'true' if shared.schema.get_boolean('hide-watched')
          else 'false', _hide_watched_changed),
         ('add-tmdb', _add_tmdb),
+        ('sync-tmdb', _sync_tmdb),
         ('add-manual', _add_manual),
         ('refresh', _refresh),
         ('update-backgroud-indicator', _update_background_indicator),
@@ -205,8 +210,10 @@ class TicketboothWindow(Adw.ApplicationWindow):
         if shared.DEBUG:
             self.add_css_class('devel')
 
-        shared.network_settings.bind('offline-mode', self.lookup_action('add-tmdb'),
-                                     'enabled', Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
+        for name in ('add-tmdb', 'sync-tmdb'):
+            shared.network_settings.bind(
+                'offline-mode', self.lookup_action(name), 'enabled',
+                Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN)
         shared.schema.bind('separate-watched', self.lookup_action('hide-watched'),
                            'enabled', Gio.SettingsBindFlags.INVERT_BOOLEAN)
 

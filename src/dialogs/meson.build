@@ -11,6 +11,7 @@ sources = [
   'add_manual_dialog.py',
   'griffith_import.py',
   'add_tmdb_dialog.py',
+  'watchlist_dialog.py',
   'edit_season_dialog.py',
   'trakt_dialog.py',
   'nextcloud_dialog.py',

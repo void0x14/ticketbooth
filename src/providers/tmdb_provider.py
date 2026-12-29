@@ -29,6 +29,11 @@ class TMDBProvider:
         )
 
     @classmethod
+    def watchlist(cls):
+        from .tmdb_watchlist import Watchlist
+        return Watchlist(cls._client)
+
+    @classmethod
     def search(cls, query: str, lang: str | None = None) -> dict:
         return cls._client(lang).search(query)
 

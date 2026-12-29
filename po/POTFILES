@@ -11,6 +11,7 @@ src/dialogs/add_manual_dialog.py
 src/dialogs/griffith_import.py
 src/providers/griffith.py
 src/dialogs/add_tmdb_dialog.py
+src/dialogs/watchlist_dialog.py
 src/dialogs/edit_season_dialog.py
 src/dialogs/trakt_dialog.py
 src/providers/trakt_client.py
